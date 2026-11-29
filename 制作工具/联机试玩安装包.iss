@@ -1,6 +1,6 @@
 ﻿#define GameName "失控航域 · 回声号"
 #define GameExe "失控航域.exe"
-#define BuildFolder "..\试玩版_双形态"
+#define BuildFolder "..\试玩版_当前"
 
 [Setup]
 AppId={{8B1E8F7B-18FE-4823-AB53-DB0279F69E1E}
@@ -15,7 +15,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#GameExe}
 OutputDir=..\联机测试安装包
-OutputBaseFilename=失控航域_双形态联机试玩_Win64_安装包
+OutputBaseFilename=失控航域_当前试玩_Win64_安装包
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
