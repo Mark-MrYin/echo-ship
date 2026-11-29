@@ -1,0 +1,16 @@
+/Library/
+/Temp/
+/Logs/
+/obj/
+/UserSettings/
+/试玩版/
+/试玩版_*/
+/联机测试安装包/
+/*实机预览/
+/实机预览/
+/谜题预览/
+/怪物与走跑预览/
+/*.log
+*.blend[0-9]
+__pycache__/
+*.pyc

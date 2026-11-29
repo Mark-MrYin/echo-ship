@@ -1,0 +1,102 @@
+{
+  "工具": "Codex 内置 ImageGen",
+  "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/01_舱体与通用结构.png",
+  "共用提示": "Use case: stylized-concept. Asset type: production modeling reference for the ship 回声号 in an original grounded space-survival co-op video game. Generate ONE single clean isolated component shown once (no multi-view panels, no comparison sheet, no variants). Medium: high-end physically plausible industrial hard-surface 3D asset render, weak perspective near orthographic for clear proportions, ample whitespace on all four sides, soft neutral cool-grey studio background, subtle contact shadow if it is a physical object, balanced neutral lighting so geometry is legible. Matching design language across a modular kit: warm grey industrial paint over graphite and muted blue-grey steel, brushed details, restrained wear at edges and touch points, plausible manufactured construction, bevels and seams readable at gameplay distance, only limited amber for function. Main surface areas are mostly quiet. Exclude decorative sci-fi greebles, plastic toy styling, overscaled screws, poster lighting, accessories, environment, title, annotations, dimension arrows, fake UI, watermarks and background text. Match the provided reference sheet's material palette and restrained beveled language, but its grid and objects are reference ONLY; output a full square studio shot containing only the specific requested component below.",
+  "分图": [
+    {
+      "文件": "甲板/01_通用防滑地板.png",
+      "单件提示": "Specific component: ONE modular standard spaceship walkway floor tile, nominal 2 m × 2 m. A thin square solid steel plate, restrained flush anti-slip pattern across central field, shallow bevel, straight flush perimeter, four tiny recessed captive fasteners, level stackable sides. No amber stripes; dark blue-grey metal. View from above at 35 degrees so full square outline and front thickness are obvious.",
+      "使用参考图": true
+    },
+    {
+      "文件": "甲板/02_货舱重载地板.png",
+      "单件提示": "Specific component: ONE 2 m × 2 m square heavy-duty cargo deck plate. Dark steel surface with two recessed parallel flush cargo tie-down tracks and four flush anchor sockets built into the same tile. Light localized scrape marks along the load paths, no hazard stripes. Show top surface and thin structural edge at 35 degrees. No other plates or crates.",
+      "使用参考图": true
+    },
+    {
+      "文件": "甲板/03_走廊边条.png",
+      "单件提示": "Specific component: ONE straight 2 m long C-profile corridor floor edging strip, slim 80 mm cross section, graphite steel trim with a narrow muted amber painted guidance line, flush screw holes. Show its complete length diagonally and one exposed end where cross section is legible. No neighboring deck panels.",
+      "使用参考图": true
+    },
+    {
+      "文件": "甲板/04_门槛过渡件.png",
+      "单件提示": "Specific component: ONE low-profile pressure-door threshold sill assembly as a single object, about 2 m span. A dark metal bridging strip with shallow ramps on both sides and two narrow flush grooves, scant amber wear marks at the edges. Show its full length and the height of the overlaid ramp. No door or door frame.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱壁/05_标准舱壁板.png",
+      "单件提示": "Specific component: ONE full-height standard ship bulkhead panel, nominal 2 m wide × 3 m tall. Broad muted light-grey rectangular coated shell, upper and lower folded seams, dark graphite edge spines only on the sides, small bolts and a recessed rectangular inset. Flat silhouette, modular straight mounting edges, slight wear at hand-touch height. Upright on a neutral studio floor, front three-quarter view.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱壁/06_内转角墙段.png",
+      "单件提示": "Specific component: ONE continuous concave inside-corner bulkhead insert for a 90 degree ship corridor turn, 3 m high, two short equal flanges each just 0.35 m wide. Seen from slightly above looking into the exposed V; central vertical gusset and seam visible, warm grey panels on both flanges and graphite seam. Realistic thin manufactured shell, no full neighboring wall panels.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱壁/07_外转角墙段.png",
+      "单件提示": "Specific component: ONE continuous convex outside-corner protective bulkhead insert for a 90 degree exposed turn, 3 m high, two short equal flanges each just 0.35 m wide. Seen from slightly above looking straight at the outward spine, opening away behind it. Broad vertical faceted graphite bumper spine, simple warm grey flanges and recessed fasteners. No full neighboring wall panels.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱壁/08_检修口舱壁板.png",
+      "单件提示": "Specific component: ONE integrated 2 m wide × 3 m tall full-height wall panel variant with a clearly identifiable closed rectangular service hatch inset at waist height in the middle. Show flush latch, captive hinge, thin gasket seam, little mechanical wear. Upper and lower fields largely plain warm-grey, dark graphite framing. The hatch is part of the one wall module, no detached or secondary object.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱壁/09_舱壁踢脚护板.png",
+      "单件提示": "Specific component: ONE straight 2 m long modular ship bulkhead kick plate, around 0.35 m tall, heavy graphite metal folded C-section, six recessed low-profile fasteners, scuffing along the lower edge. Show one end and front in a slightly elevated three-quarter view. No wall or floor parts attached.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱顶/10_通用舱顶板.png",
+      "单件提示": "Specific component: ONE single square 2 m × 2 m overhead liner cassette, slate grey folded steel with a simple rectangular recessed insert, latch holes, straight mounting lips, modest thickness. Rotate the isolated panel upright diagonally in studio so the normal underside face and one edge are clearly visible. No lights, beams or ceiling environment.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱顶/11_舱顶加强梁.png",
+      "单件提示": "Specific component: ONE single 2 m long shallow graphite folded box-section structural overhead beam, slim industrial profile with subtle reinforcement stamping and a visible open end to read the formed section. Diagonal studio view with complete length visible. No wires, lamps or ceiling panels.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱顶/12_舱顶线缆槽.png",
+      "单件提示": "Specific component: ONE single 2 m long rectangular metal overhead cable raceway with slotted sidewall and a partially open hinged lid attached to itself, allowing two dark cable conduits INSIDE the one channel to be visible. All cables terminate flush at the profile. Full object diagonal view. No light fixture or external cable bundles.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱顶/13_嵌入式舱顶灯带.png",
+      "单件提示": "Specific component: ONE low-profile linear 1.2 m ship ceiling light fixture. Long narrow graphite housing with a single pale cool-white frosted diffuser, shallow mounting ears and a recessed edge. Show the actual diffuser and housing thickness at a three-quarter angle as if seen from underneath, lamp off or extremely dim, no bloom, no cast beam, no ceiling.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱顶/14_壁挂应急灯.png",
+      "单件提示": "Specific component: ONE compact 0.55 m horizontal spaceship wall-mounted emergency luminaire. Graphite protective housing with subtle angular ends and recessed ribbed warm amber diffuser, two captive fasteners, shallow wall back plate. Front three-quarter eye-level, lamp dim, no dramatic glow and no wall.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱门/15_普通通道门框.png",
+      "单件提示": "Specific component: ONE standalone industrial sci-fi throughway frame with an empty opening straight through, nominal 2 m clear width and about 2.5 m clear height. Two symmetrically cut upper corners, straight graphite jambs and grey cladding, shallow horizontal header and one tiny unlit integrated status slot. Show mounting depth in a nearly frontal three-quarter view. Absolutely no movable door leaves, no enclosed background inside the opening, no surrounding wall.",
+      "使用参考图": true
+    },
+    {
+      "文件": "舱门/16_双叶滑动隔离门.png",
+      "单件提示": "Specific component: ONE complete installed-as-a-single-object industrial pressure door assembly, fixed graphite frame with tall side pockets and two thick motorized steel leaves that slide HORIZONTALLY into the left and right pockets. Exactly two symmetrical leaves shown just 20% open around one straight narrow central gap with neutral studio backdrop visible through it. Clear separation between stationary frame and moving leaves. Show recessed upper track, lower flush sill, beveled grey metal and one small inactive state lamp; no pistons crossing the passage, no loose parts or exploded pieces. Nominal clear aperture 2.0 m wide × about 2.5 m high. Nearly frontal three-quarter studio view to show overall silhouette and depth.",
+      "使用参考图": true
+    },
+    {
+      "文件": "标识/17_门楣舱区编号牌.png",
+      "单件提示": "Specific component: ONE isolated flat physical metal door lintel identification plaque. EXACT content is the single uppercase letter C in clean stencil typography and nothing else. Off-white marine enamel on graphite plate, rectangular profile, flush fastener recesses, restrained wear. Nearly straight-on slightly raised position so thin side profile is visible. No arrows or extra text.",
+      "使用参考图": true
+    },
+    {
+      "文件": "标识/18_甲板通行箭头贴花.png",
+      "单件提示": "Specific component: ONE isolated flat stencil design consisting of one broad, clear straight arrow facing forward/up on the image, color warm off-white with modest distressed stencil edges. Top-down, screen-flat view on uniform charcoal-grey preview field. No physical plate, no lines, no words, no numbers, no chevrons and no second arrow. This is 2D reference for deck signage.",
+      "使用参考图": false
+    },
+    {
+      "文件": "标识/19_设备编号铭牌.png",
+      "单件提示": "Specific component: ONE small physical industrial equipment identification plate, graphite powder-coated metal with 4 flush fasteners. Exact visible text BAY-C01, once only, in warm grey condensed monospaced stencil type, centered. Near-front shallow three-quarter studio view, entire plate in view with readable lettering. No other text, logo or object.",
+      "使用参考图": true
+    }
+  ]
+}

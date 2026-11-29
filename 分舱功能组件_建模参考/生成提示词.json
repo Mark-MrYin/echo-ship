@@ -1,0 +1,86 @@
+{
+  "工具": "Codex 内置 ImageGen",
+  "共用提示": "Generate one square production modeling reference for the in-fiction industrial research freighter 回声号 in the original videogame 失控航域. One component only, entirely visible, centered with generous padding, on an even light cool-grey studio ground and backdrop. A weak-perspective three-quarter industrial product render of physically plausible hard-surface geometry. Grounded ship style matching the attached project reference: off-white graphite-painted enamel, slate and dark metallic structure, dark fasteners, subtle contact wear, realistic matte roughness, small restrained cyan/amber status accents only where functional, nice quiet planar surfaces. Soft neutral light, slight contact shadow, crisp readable chamfer and panel divisions. If attached reference shows several assets, use only as a style/shape reference and NEVER output a grid, multiple props, a multi-view sheet or a room. No people, no fake text, no watermark, no labels, no arrows/dimension graphics. Prioritize usable modeling silhouette and attachment points.",
+  "分图": [
+    {
+      "文件": "A_休息区/01_乘员休息长椅.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/07_集合区_疏散与逃生舱.png",
+      "单件提示": "Component: Use the upper-middle bench in the input sheet as the design source and re-present that bench as a separate reference. ONE ship crew lounge bench, low-backed connected graphite steel frame with two subdued blue-charcoal fabric cushions, simple rounded bolted feet and padded back sections. Front three-quarter view. Full footprint and anchor feet visible. Do not include the lockers or any other objects in the input."
+    },
+    {
+      "文件": "A_休息区/02_乘员储物柜.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/07_集合区_疏散与逃生舱.png",
+      "单件提示": "Component: Use the upper-left crew locker in the input sheet as the specific design source. ONE upright crew storage locker with two narrow doors, flush inset handles, broad warm-grey industrial casing, slate-blue door faces, little non-glowing identifier area and ventilation slots at the base. Closed, full front and right side visible, no clutter or other objects."
+    },
+    {
+      "文件": "B_舰桥/03_刷卡器落地支架.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/04_舰桥_中继与交互终端.png",
+      "单件提示": "Component: ONE narrow floor-mounted pedestal holder for the ship's existing key-card reader. About chest height (~1.3 m): a small four-bolt flat anchoring foot, slender not massive graphite rectangular column with one recessed cable chase, shallow angled mounting plate at the upper tip with four small holes, where the separate compact reader will attach. Show the empty bracket and floor mounting. This is just the stand and its own bracket: no card scanner electronics, no reader, no screen, no card, no background."
+    },
+    {
+      "文件": "C_货舱/04_动力模块取件柜.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/03_转运货舱与约束网.png",
+      "单件提示": "Component: ONE waist-height ship cargo extraction cabinet for pulling a small power cartridge forward. An industrial horizontal box-shaped enclosure with a single BIG EMPTY rectangular open-front upper bay at working height, a short sill and a recessed dark empty interior with clear flat parallel mounting faces for slide rails to be installed later; plain sealed base with bolted feet. Sapphire-gray matte steel with two tiny amber wear markers on front lip. No installed rails, no power module inside, no opened panels sticking out, no button console. Show three-quarter view with the working face clearly visible."
+    },
+    {
+      "文件": "C_货舱/05_动力模块双滑轨总成.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/03_转运货舱与约束网.png",
+      "单件提示": "Component: ONE low-profile industrial twin guide track assembly on a single compact skeleton frame, for an energy cartridge pulled forward along the rails. Two long STRAIGHT parallel dark graphite channels along the length with a flat mounting flange on each, joined by short crossmembers near the ends, open center, two staggered marks for stop positions integrated in the rail, a subtly worn bright steel sliding edge. Open assembly in an elevated front 3/4 view, entire length visible, looks mechanically aligned. No cabinet, no power module, no exploded copies. Rail spacing must appear suited to a 42 cm wide cartridge; length about 86 cm."
+    },
+    {
+      "文件": "C_货舱/06_滑轨止退卡扣.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/03_转运货舱与约束网.png",
+      "单件提示": "Component: ONE compact industrial anti-return stop pawl assembly for the outside of a videogame cargo slide rail. A small flat two-bolt dark steel mounting block, one simple hinged wedge-shaped catch in a resting position, one small amber painted edge to make it readable. Close-up near orthographic elevated three-quarter view, full silhouette visible. No rail attached, no springs or detached screws, no duplicated positions or views."
+    },
+    {
+      "文件": "C_货舱/07_可抽取动力模块.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/05_动力配电与检修设施.png",
+      "单件提示": "Component: ONE fictional sci-fi removable electric power cartridge. Nominal physically proportioned width 0.42 m, height 0.16 m, depth 0.28 m. Rectangular low horizontal shell with a planar bottom, two black straight slide-guide strips outside the short side faces; one dark flush pull handle on the near/front face, one narrow muted cyan light bar on the top near the front edge. Restrained machined graphite and slate grey. Toward the back one distinctive small asymmetrical chamfer to orient insertion. No weapon, cables, rack, socket or loose parts. Clearly show the pull face and top."
+    },
+    {
+      "文件": "D_安保与动力/08_配电终端模块安装槽.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/05_动力配电与检修设施.png",
+      "单件提示": "Component: ONE empty rectangular shallow recessed receiver module that mates with the game's 0.42 m wide, 0.16 m tall, 0.28 m deep low rectangular power cartridge; nominal receiving throat is slightly larger than the cartridge. Socket cavity is horizontal with a clear bottom and continuous left/right guide lands, chamfered keyed opening, three capped muted brass contacts located FAR INSIDE at the back on a graphite block, tiny cyan status sliver on the surrounding mounting flange. Show the empty front opening and lip at a low slightly elevated three-quarter angle. No inserted battery or second prop. Outer flange not oversized."
+    },
+    {
+      "文件": "D_安保与动力/09_舱壁配电柜.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/05_动力配电与检修设施.png",
+      "单件提示": "Component: ONE shallow ship wall-mounted electrical distribution cabinet with a single factory-hinged front door held open about 45 degrees to reveal a tidy row of five off-white ceramic relays and short bundled sheathed conduits, as a simple believable GAME PROP, no exact circuits, no scientific text. Dark slate outer casing, small fixed yellow caution patch without glyphs, graphite mounting back plate which is part of this one cabinet. Solid back. Bare neutral studio, clearly see open front, depth and hinge. No isolated parts."
+    },
+    {
+      "文件": "D_安保与动力/10_舰载安保柜.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/05_动力配电与检修设施.png",
+      "单件提示": "Component: Use the armored locker in the upper-left of the reference sheet as the specific design source. ONE freestanding tall security locker with two closed reinforced slate-grey metal doors, robust visible hinges and slim recessed latches, stout kick plate, quiet yellow status lens on top and side vents. Same neutral palette, noticeably armored relative to a crew wardrobe. Clean full-length three-quarter view. No interior objects shown, no other image-sheet objects."
+    },
+    {
+      "文件": "E_后勤区/11_卧式克隆舱.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/06_收容实验室与医疗前哨.png",
+      "单件提示": "Component: Based on the low hinged medical bed in the lower-left of the input, ONE clean human-sized horizontal crew revival capsule, roughly 2 m × 1.13 m footprint. Its off-white lid is partly raised by two attached dark hinges over an EMPTY ergonomic patient tray, understated padded insert and a small observation pane on the lid, graphite plinth and a single cyan equipment status lens. Distinct sterile clinic capsule geometry, not an alien specimen enclosure. No person or separate monitor. Angle shows full lid, inner tray and plinth."
+    },
+    {
+      "文件": "E_后勤区/12_电击枪充电台.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/06_收容实验室与医疗前哨.png",
+      "单件提示": "Component: ONE heavy waist-height industrial maintenance charging station on a graphite cabinet base with a short sloped face. On its top a single EMPTY U-shaped molded docking cradle with two simple recessed brass contacts, set at usable height, and a small upright blank status strip with three very restrained cyan indicator slots. Cream-grey case and no wall. Do not depict or include any handheld tool, gun, cable outside the cabinet, second charger, or sign. Three-quarter view showing docking surface."
+    },
+    {
+      "文件": "F_逃生舱/13_逃生舱约束座椅.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/07_集合区_疏散与逃生舱.png",
+      "单件提示": "Component: Use the strapped chair in the lower-middle of the input as the exact styling reference, showing ONE standalone ship escape pod crash seat. Welded grey steel floor anchors and pedestal, dark woven padding, wide shoulder harness straps in muted amber routed correctly over the back and locked into a central metal buckle, modest headrest. Show the clearly modeled harness and anchor feet, no duplicate seat, person, hull, or screens."
+    },
+    {
+      "文件": "F_逃生舱/14_逃生舱发射控制台.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/07_集合区_疏散与逃生舱.png",
+      "单件提示": "Component: Use the launch console in the lower-right of the input as the styling and size family. ONE compact escape-pod floor-standing launcher controls pedestal for emergency departure, angled slate instrument fascia with a small OFF glass display and a prominent recessed amber SAFETY-COVERED chunky launch lever under a lifted hinged guard, few subordinate buttons, unmistakably one console. Soft grey slate ship materials, restrained wear, recognize action area from three-quarter front. No other gear, room or symbols and no writing."
+    },
+    {
+      "文件": "G_实验区/15_舰长授权终端面板.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/04_舰桥_中继与交互终端.png",
+      "单件提示": "Component: ONE compact authorization HEAD MODULE only, to bolt to the top of an existing terminal pedestal in a spacecraft lab. The angled top has a distinct shallow recessed physical badge pad (small rectangle bounded by a dark inset bezel) and one separate blank dark display embedded in the same connected housing. Rounded slate-blue and grey casing, clean bolting flange below, one small cyan status lens. Show the connection flange and reader pad in one view. No floor pedestal, no separate access card, no props."
+    },
+    {
+      "文件": "G_实验区/16_样品隔离台操作模块.png",
+      "参考图": "D:/游戏策划作业/3D视觉探索_20261110/地图组件参考图/06_收容实验室与医疗前哨.png",
+      "单件提示": "Component: ONE laboratory isolation terminal TOP MODULE, wide low chamfered sloped chassis to bolt onto an existing standing console, exactly six identical sealed circular sample wells in an orderly 2 rows × 3 columns grid, each well closed with black metal lid and slight recessed ring. One small dark glass readout behind them built into the same housing. Easy to count SIX wells; no other circular objects or loose vials. Warm-white clean alloy housing and graphite rub strips, restrained cyan indicators. Elevated single 3/4 view of only the module, no floor stand."
+    }
+  ]
+}
