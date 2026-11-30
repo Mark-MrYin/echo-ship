@@ -4,15 +4,21 @@ using UnityEngine;
 public sealed partial class EchoPrototype
 {
     private const int FootstepVariants = 12;
+    private const int HunterFootstepVariants = 4;
     private const float HunterMusicVolume = .42f, HunterMusicFadeIn = .85f, HunterMusicFadeOut = 2.15f;
     private readonly System.Random footstepRandom = new System.Random();
     private Transform shipAudioListener;
     private AudioSource localFootsteps;
+    private AudioSource hudButtonSpeaker;
+    private AudioClip hudCommandClick, hudChoiceClick;
     private AudioClip[] walkSounds, runSounds;
+    private AudioClip[] hunterFootsteps, clawFootsteps;
     private AudioClip gateOpenSound, gateCloseSound, creatureRoar, creatureAttack;
     private AudioSource hunterMusic;
     private float hunterMusicGain;
     private AudioSource generatorCrank, generatorFeedback;
+    private AudioSource moduleRailSpeaker;
+    private float previousModuleTravel, moduleRailSoundUntil;
     private AudioClip chargeSound;
     private AudioSource puzzleResultSpeaker;
     private AudioClip puzzlePassSound, puzzleFailSound;
@@ -50,11 +56,16 @@ public sealed partial class EchoPrototype
         listener.transform.SetParent(transform, false);
         shipAudioListener = listener.transform;
         localFootsteps = MakeSoundSource(gameObject, 0);
+        hudButtonSpeaker = MakeSoundSource(gameObject, 0);
+        hudCommandClick = CreateButtonClick("终端指令键", 510, 1880, 1680);
+        hudChoiceClick = CreateButtonClick("终端选择键", 920, 2840, 940);
         puzzleResultSpeaker = MakeSoundSource(gameObject, 0);
         puzzlePassSound = MakePuzzleResultCue("验收通过", 660, 880);
         puzzleFailSound = MakePuzzleResultCue("验收失败", 330, 220);
         walkSounds = LoadFootstepSounds("Walk");
         runSounds = LoadFootstepSounds("Run");
+        hunterFootsteps = LoadFootstepSounds("HunterStep", HunterFootstepVariants);
+        clawFootsteps = LoadFootstepSounds("ClawStep", HunterFootstepVariants);
         gateOpenSound = Sound("GateOpen");
         gateCloseSound = Sound("GateClose");
         gateImpactSound = Sound("GateImpact");
@@ -75,6 +86,10 @@ public sealed partial class EchoPrototype
         generatorCrank.volume = .46f;
         generatorFeedback = MakeSoundSource(crank, 11);
         chargeSound = Sound("GeneratorCharge");
+        moduleRailSpeaker = MakeSoundSource(moduleRailCarriage.gameObject, 12);
+        moduleRailSpeaker.clip = Sound("ModuleRail");
+        moduleRailSpeaker.loop = true;
+        moduleRailSpeaker.volume = .66f;
         var fault = new GameObject("设备故障声源");
         fault.transform.SetParent(transform, false);
         faultSpeaker = MakeSoundSource(fault, 30);
@@ -86,6 +101,10 @@ public sealed partial class EchoPrototype
         var hunterVoice = new GameObject("实验体声源");
         hunterVoice.transform.SetParent(cargoHunter.Visual.Head, false);
         cargoHunter.Speaker = MakeSoundSource(hunterVoice, 22);
+        var hunterFeet = new GameObject("实验体脚步声源");
+        hunterFeet.transform.SetParent(cargoHunter.Root, false);
+        hunterFeet.transform.localPosition = Vector3.up * .14f;
+        cargoHunter.Footsteps = MakeSoundSource(hunterFeet, 17);
         foreach (Door door in doors.Values)
         {
             var motor = new GameObject("闸门电机");
@@ -98,6 +117,16 @@ public sealed partial class EchoPrototype
     private static AudioClip Sound(string name) =>
         Resources.Load<AudioClip>("EchoSounds/" + name)
         ?? throw new InvalidOperationException("Missing sound effect: " + name);
+
+    private void PlayHudButton(bool choice = false) =>
+        hudButtonSpeaker.PlayOneShot(choice ? hudChoiceClick : hudCommandClick, choice ? .40f : .58f);
+
+    private bool ReadHudShortcut(KeyCode key, bool choice = false)
+    {
+        if (!Input.GetKeyDown(key)) return false;
+        PlayHudButton(choice);
+        return true;
+    }
 
     private static AudioClip MakePuzzleResultCue(string name, float first, float second)
     {
@@ -114,9 +143,9 @@ public sealed partial class EchoPrototype
         return clip;
     }
 
-    private static AudioClip[] LoadFootstepSounds(string prefix)
+    private static AudioClip[] LoadFootstepSounds(string prefix, int count = FootstepVariants)
     {
-        var clips = new AudioClip[FootstepVariants];
+        var clips = new AudioClip[count];
         for (int i = 0; i < clips.Length; i++) clips[i] = Sound(prefix + (i + 1));
         return clips;
     }
@@ -146,6 +175,9 @@ public sealed partial class EchoPrototype
         audibleBroadcastFeed = 0;
         generatorCrank.Stop();
         generatorFeedback.Stop();
+        moduleRailSpeaker.Stop();
+        previousModuleTravel = modulePickupProgress;
+        moduleRailSoundUntil = 0;
         generatorWasTurning = false;
         playedGeneratorResult = generatorResultNumber;
         faultSpeaker.Stop();
@@ -165,6 +197,7 @@ public sealed partial class EchoPrototype
     private void UpdateGameAudio()
     {
         UpdateGeneratorAudio();
+        UpdateModuleRailAudio();
         UpdateBroadcastAudio();
         UpdateHunterMusic(Time.unscaledDeltaTime);
         if (NeedsLobby) return;
@@ -184,9 +217,24 @@ public sealed partial class EchoPrototype
             if (door.LastSoundOpen == door.Open) continue;
             door.LastSoundOpen = door.Open;
             if (pair.Key == BridgeGate && BridgeGateBroken) continue;
-            door.Speaker.PlayOneShot(door.Open ? gateOpenSound : gateCloseSound, .64f);
+            door.Speaker.PlayOneShot(door.Open ? gateOpenSound : gateCloseSound, door.Open ? .83f : .9f);
         }
         UpdateHunterAudio(cargoHunter);
+    }
+
+    private void UpdateModuleRailAudio()
+    {
+        // Hosts and guests both have the physical travel value. Hold across gaps between room snapshots.
+        float now = Time.unscaledTime;
+        float travel = modulePickupProgress - previousModuleTravel;
+        previousModuleTravel = modulePickupProgress;
+        bool available = !NeedsLobby && Playing && step == Step.Cargo && !moduleRailJammed && FieldAtModule;
+        if (!available || travel < 0) moduleRailSoundUntil = 0;
+        else if (travel > .0001f) moduleRailSoundUntil = now + (Guest ? .15f : .055f);
+
+        bool sliding = available && now < moduleRailSoundUntil;
+        if (sliding && !moduleRailSpeaker.isPlaying) moduleRailSpeaker.Play();
+        else if (!sliding && moduleRailSpeaker.isPlaying) moduleRailSpeaker.Stop();
     }
 
     private void UpdateHunterMusic(float dt)
@@ -237,9 +285,45 @@ public sealed partial class EchoPrototype
     private void ResetHunterAudio(Hunter hunter)
     {
         hunter.Speaker.Stop();
+        hunter.Footsteps.Stop();
+        hunter.LastFootstep = -1;
         hunter.WasPursuing = HunterIsPursuing(hunter);
         hunter.LastSoundAttackAge = hunter.AttackAge;
         hunter.NextRoarTime = 0;
+    }
+
+    private static bool CrossedHunterContact(float previous, float travel, float contact)
+    {
+        if (travel == 0) return false;
+        float distance = Mathf.Repeat(travel > 0 ? contact - previous : previous - contact, 1);
+        return distance > 0 && distance <= Mathf.Abs(travel);
+    }
+
+    private void PlayHunterFootstep(Hunter hunter, float previous, float travel, float run)
+    {
+        if (NeedsLobby || hunter.Speed < .18f || hunter.Stun > 0 || hunter.AttackAge < AttackDuration) return;
+        bool quadruped = hunter.Form == HunterForm.Quadruped;
+        int contacts = 0;
+        if (quadruped)
+        {
+            for (int leg = 0; leg < QuadrupedWalk.Length; leg++)
+            {
+                float phase = Mathf.Lerp(QuadrupedWalk[leg], QuadrupedRun[leg], run);
+                float contact = travel < 0 ? Mathf.Lerp(.66f, .51f, run) : 0;
+                if (CrossedHunterContact(previous, travel, contact - phase)) contacts++;
+            }
+        }
+        else if (CrossedHunterContact(previous, travel, 0) || CrossedHunterContact(previous, travel, .5f))
+            contacts = 1;
+
+        if (contacts == 0) return;
+        AudioClip[] clips = quadruped ? clawFootsteps : hunterFootsteps;
+        int previousSample = hunter.LastFootstep;
+        int sample = footstepRandom.Next(clips.Length - (previousSample >= 0 ? 1 : 0));
+        if (previousSample >= 0 && sample >= previousSample) sample++;
+        hunter.LastFootstep = sample;
+        float volume = quadruped ? Mathf.Lerp(.43f, .69f, run) : Mathf.Lerp(.59f, .88f, run);
+        hunter.Footsteps.PlayOneShot(clips[sample], volume + .12f * (contacts - 1));
     }
 
     private void UpdateHunterAudio(Hunter hunter)

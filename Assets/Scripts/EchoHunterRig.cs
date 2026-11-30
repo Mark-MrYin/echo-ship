@@ -166,7 +166,9 @@ public sealed partial class EchoPrototype
         float run = Blend(2.45f, 4.3f, hunter.Speed);
         float stride = Mathf.Lerp(hunterRig.Walk.StrideLength, hunterRig.Chase.StrideLength, run);
         hunter.Motion = Mathf.MoveTowards(hunter.Motion, Mathf.Clamp01(hunter.Speed / 1.35f), dt * 9);
-        hunter.Gait = Mathf.Repeat(hunter.Gait + hunter.Speed * dt / stride * (hunter.BackingUp ? -1 : 1), 1);
+        float gaitAdvance = hunter.Speed * dt / stride * (hunter.BackingUp ? -1 : 1);
+        PlayHunterFootstep(hunter, hunter.Gait, gaitAdvance, run);
+        hunter.Gait = Mathf.Repeat(hunter.Gait + gaitAdvance, 1);
         float age = hunter.AttackAge;
         float attack = Blend(0, .095f, age) * (1 - Blend(.68f, AttackDuration, age));
         float pulse = CameraPulseStunRemaining;

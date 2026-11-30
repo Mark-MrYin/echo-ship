@@ -220,7 +220,7 @@ public sealed partial class EchoPrototype
     }
 
     private bool PuzzleButton(Rect rect, string value, bool selected, bool wrong = false) =>
-        UiButton(rect, value, selected, wrong ? amber : cyan);
+        UiButton(rect, value, selected, wrong ? amber : cyan, choice: true);
 
     private void DrawPuzzleResult(float width)
     {

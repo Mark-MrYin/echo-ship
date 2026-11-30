@@ -185,14 +185,6 @@
     background-color: transparent;
 }
 
-.echo-menu .menu-action.lobby-command-primary {
-    background-color: rgba(211, 231, 227, 0.12);
-    border-color: rgba(189, 214, 205, 0.25);
-    border-left-width: 3px;
-    border-left-color: #ecb177;
-    padding-left: 13px;
-}
-
 .echo-menu .lobby-command:hover,
 .echo-menu .lobby-command:focus {
     background-color: rgba(177, 220, 211, 0.23);
@@ -216,11 +208,6 @@
     border-right-color: #a2b3ae;
 }
 
-.lobby-command-primary .command-mark {
-    border-top-color: #ecb177;
-    border-right-color: #ecb177;
-}
-
 .lobby-command:hover .command-mark, .lobby-command:focus .command-mark {
     border-top-color: #e3fcf4;
     border-right-color: #e3fcf4;
@@ -239,10 +226,6 @@
     letter-spacing: 2px;
     color: #b0cac2;
     -unity-text-align: middle-right;
-}
-
-.lobby-command-primary .command-role {
-    color: #f0bd88;
 }
 
 .echo-menu .lobby-quit {

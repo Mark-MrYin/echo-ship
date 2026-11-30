@@ -331,7 +331,6 @@ public sealed partial class EchoPrototype : MonoBehaviour
         hunterRig = new HunterRig(hunterRigData, artwork[HunterModel]);
         cargoHunter = MakeHunter("巡猎实验体");
         BuildIntrusionAudio();
-        BuildGameAudio();
         BuildEquipment();
         BuildBroadcastTerminals();
         BuildCameraPulse();
@@ -347,6 +346,7 @@ public sealed partial class EchoPrototype : MonoBehaviour
         AddMarker(new Vector2(8, 30.8f), Step.Launch, "发射控制");
 
         BuildModuleHardware();
+        BuildGameAudio();
     }
 
     private GameObject Part(string name, Transform parent, PrimitiveType type, Vector3 position, Vector3 size, Material mat)

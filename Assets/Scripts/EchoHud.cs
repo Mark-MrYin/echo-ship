@@ -447,7 +447,7 @@ public sealed partial class EchoPrototype
     private bool CommandButton(Rect rect, string caption, string key = null, bool primary = false) =>
         UiButton(rect, caption, primary, primary ? cyan : soft, key);
 
-    private bool UiButton(Rect rect, string caption, bool selected, Color accent, string key = null)
+    private bool UiButton(Rect rect, string caption, bool selected, Color accent, string key = null, bool choice = false)
     {
         bool hover = GUI.enabled && rect.Contains(Event.current.mousePosition);
         bool pressed = hover && Input.GetMouseButton(0);
@@ -468,7 +468,14 @@ public sealed partial class EchoPrototype
             float offset = keyWidth + 16;
             Label(new Rect(rect.x + offset, rect.y, rect.width - offset - 4, rect.height), caption, 14, foreground, selected);
         }
-        return GUI.Button(rect, GUIContent.none, GUIStyle.none);
+        return ClickHudButton(rect, choice);
+    }
+
+    private bool ClickHudButton(Rect rect, bool choice = false)
+    {
+        if (!GUI.Button(rect, GUIContent.none, GUIStyle.none)) return false;
+        PlayHudButton(choice);
+        return true;
     }
 
     private void DrawKey(Rect rect, string key, Color accent)

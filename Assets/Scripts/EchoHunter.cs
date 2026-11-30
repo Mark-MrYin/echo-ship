@@ -34,9 +34,11 @@ public sealed partial class EchoPrototype
         public HunterVisual Faceless, Quadruped;
         public HunterVisual Visual => Form == HunterForm.Quadruped ? Quadruped : Faceless;
         public Transform[] Bones => Visual.Bones;
-        public AudioSource Speaker;
+        public AudioSource Speaker, Footsteps;
+        public int LastFootstep = -1;
         public Vector2 Position, Facing, LastContact;
-        public Vector2 PathGoal, Backstep;
+        public Vector2 PathGoal, Backstep, PatrolAnchor, PatrolOffset;
+        public int PatrolVisit;
         public Actor Target, SwingTarget;
         public float Memory, Repath, Cooldown, AttackAge, Stun, Speed, Gait, Motion;
         public bool WasPursuing;
@@ -53,6 +55,7 @@ public sealed partial class EchoPrototype
         hunter.Visual.Skin.gameObject.SetActive(false);
         hunter.Form = form;
         hunter.Gait = hunter.Motion = 0;
+        hunter.Footsteps.Stop();
         hunter.Visual.Skin.gameObject.SetActive(true);
         hunter.Speaker.Stop();
         hunter.Speaker.transform.SetParent(hunter.Visual.Head, false);
@@ -71,6 +74,8 @@ public sealed partial class EchoPrototype
         hunter.Facing = facing;
         hunter.Target = hunter.SwingTarget = null;
         hunter.Path.Clear();
+        hunter.PatrolAnchor = hunter.PatrolOffset = Vector2.zero;
+        hunter.PatrolVisit = 0;
         hunter.Memory = hunter.Repath = hunter.Cooldown = hunter.Stun = hunter.Speed = hunter.Gait = hunter.Motion = hunter.BlockedTime = 0;
         hunter.DirectPath = hunter.BackingUp = hunter.Recovering = hunter.HasGridEntry = false;
         hunter.AttackAge = AttackDuration;
@@ -369,7 +374,7 @@ public sealed partial class EchoPrototype
             {
                 var path = FindPath(start, destination, HunterRadius, 6500, hunter.Facing);
                 hunter.HasGridEntry = path.HasEntry;
-                foreach (Vector2 point in path.Points) hunter.Path.Enqueue(point);
+                QueueHunterRoute(hunter, path.Points, destination == hatchApproach || destination == hatchInterior);
             }
             hunter.Repath = !hunter.DirectPath && hunter.Path.Count == 0 ? .65f : .22f;
         }
@@ -394,6 +399,24 @@ public sealed partial class EchoPrototype
         TurnHunter(hunter, headingAlongPath, dt);
         if (Vector2.Dot(hunter.Facing, headingAlongPath) < .9998f)
         {
+            // Keep stepping into the turn if the full body can still reach the new bearing afterward.
+            Vector2 travel = offset.normalized;
+            Vector2 forward = Vector2.Dot(headingAlongPath, travel) < 0 ? -hunter.Facing : hunter.Facing;
+            float alignment = Vector2.Dot(forward, travel);
+            if (alignment > .40f && offset.sqrMagnitude > .0256f)
+            {
+                Vector2 arc = forward * Mathf.Min(speed * dt * alignment, offset.magnitude * .45f);
+                Vector2 next = start + arc;
+                if (HunterFits(next, hunter.Facing)
+                    && HunterTurnClear(next, hunter.Facing, Vector2.SignedAngle(hunter.Facing, headingAlongPath)))
+                {
+                    hunter.Position += arc;
+                    hunter.Speed = arc.magnitude / dt;
+                    hunter.BackingUp = Vector2.Dot(arc, hunter.Facing) < 0;
+                    hunter.BlockedTime = 0;
+                    return;
+                }
+            }
             if (hunter.Facing == facingBeforeTurn) RecoverBlockedHunter(hunter, destination, dt);
             return;
         }
@@ -407,6 +430,79 @@ public sealed partial class EchoPrototype
         hunter.Speed = delta.magnitude / dt;
         hunter.BackingUp = Vector2.Dot(delta, hunter.Facing) < 0;
         hunter.BlockedTime = 0;
+    }
+
+    private void QueueHunterRoute(Hunter hunter, Stack<Vector2> gridRoute, bool alignHatch)
+    {
+        var points = gridRoute.GetEnumerator();
+        if (!points.MoveNext()) return;
+        Vector2 previous = hunter.Position, corner = points.Current;
+        while (points.MoveNext())
+        {
+            Vector2 next = points.Current;
+            if (alignHatch || !QueueHunterBend(hunter.Path, previous, corner, next)) hunter.Path.Enqueue(corner);
+            previous = corner;
+            corner = next;
+        }
+        hunter.Path.Enqueue(corner);
+    }
+
+    private bool QueueHunterBend(Queue<Vector2> path, Vector2 previous, Vector2 corner, Vector2 next)
+    {
+        Vector2 entry = corner - previous, exit = next - corner;
+        float reach = Mathf.Min(1.45f, .44f * Mathf.Min(entry.magnitude, exit.magnitude));
+        Vector2 incoming = entry.normalized, outgoing = exit.normalized;
+        if (Mathf.Abs(Vector2.Dot(incoming, outgoing)) > .94f) return false;
+
+        for (; reach >= .30f; reach *= .6f)
+        {
+            Vector2 start = corner - incoming * reach, end = corner + outgoing * reach;
+            // Quadratic corner with the original grid junction as its control point.
+            Vector2 first = (4 * start + 4 * corner + end) / 9;
+            Vector2 second = (start + 4 * corner + 4 * end) / 9;
+            Vector2 a = first - start, b = second - first, c = end - second;
+            if (!HunterRouteClear(start, first) || !HunterRouteClear(first, second) || !HunterRouteClear(second, end)
+                || !HunterTurnClear(start, incoming, Vector2.SignedAngle(incoming, a))
+                || !HunterTurnClear(first, a.normalized, Vector2.SignedAngle(a, b))
+                || !HunterTurnClear(second, b.normalized, Vector2.SignedAngle(b, c))
+                || !HunterTurnClear(end, c.normalized, Vector2.SignedAngle(c, outgoing))) continue;
+
+            path.Enqueue(start);
+            path.Enqueue(first);
+            path.Enqueue(second);
+            path.Enqueue(end);
+            return true;
+        }
+        return false;
+    }
+
+    private bool CanLeadHunterPatrolTurn(Hunter hunter, Vector2 corner, Vector2 next)
+    {
+        Vector2 approach = corner - hunter.Position, exit = next - corner;
+        if (approach.sqrMagnitude > 1.1f * 1.1f || exit.sqrMagnitude < 1.44f) return false;
+        float angle = Vector2.Dot(approach.normalized, exit.normalized);
+        if (angle < -.40f || angle > .92f || Vector2.Dot(hunter.Facing, approach.normalized) < .60f) return false;
+        Vector2 lead = corner + exit.normalized * 1.2f;
+        return HunterRouteClear(hunter.Position, lead)
+            && TryHunterHeading(hunter.Position, hunter.Facing, lead - hunter.Position, out _);
+    }
+
+    private Vector2 HunterPatrolDestination(Hunter hunter, Vector2[] route, int index)
+    {
+        Vector2 anchor = route[index];
+        if (hunter.PatrolAnchor != anchor)
+        {
+            hunter.PatrolAnchor = anchor;
+            hunter.PatrolOffset = Vector2.zero;
+            // Sample around each open landmark so a second circuit uses a different line.
+            float bearing = ++hunter.PatrolVisit * 137.5f;
+            Vector2 offset = RotateDirection(Vector2.right, bearing) * .82f;
+            if (CanStand(anchor, 1.6f) && CanStand(anchor + offset, 1.35f) && HunterRouteClear(anchor, anchor + offset))
+                hunter.PatrolOffset = offset;
+        }
+
+        Vector2 destination = anchor + hunter.PatrolOffset;
+        return CanStand(destination, HunterRadius) ? destination : anchor;
     }
 
     private void RecoverBlockedHunter(Hunter hunter, Vector2 target, float dt)

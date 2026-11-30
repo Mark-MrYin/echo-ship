@@ -718,9 +718,16 @@ public sealed partial class EchoPrototype
             AimPreview(field, Equipment[2], .82f);
             cargoHunter.Stun = 0;
             int pickupEnergy = energy;
+            TickModulePickup(.05f, true);
+            UpdateModuleRailAudio();
+            Require(moduleRailSpeaker.loop && moduleRailSpeaker.spatialBlend == 1
+                && moduleRailSoundUntil > Time.unscaledTime,
+                "advancing the module starts spatial sliding audio at the cabinet");
             TickModulePickup(ModuleRailJamLimit / MinModuleRailDrift + .1f, true);
+            UpdateModuleRailAudio();
             Require(moduleRailJammed && Mathf.Abs(moduleRailOffset) >= ModuleRailJamLimit && ModuleStopsPassed == 0 && !puzzlePassed,
                 "pulling without operator correction jams the cabinet rail and reports the failure");
+            Require(moduleRailSoundUntil == 0, "the sliding audio stops when the module jams");
             float offsetBeforeTap = moduleRailOffset;
             float jammedDrift = moduleRailDrift;
             SwitchRole();
@@ -1493,6 +1500,16 @@ public sealed partial class EchoPrototype
 
     private void VerifyHunterCornerNavigation()
     {
+        Vector2 openCorner = Vector2.zero;
+        for (int z = 3; z < DeckDepth - 3 && openCorner == Vector2.zero; z++)
+            for (int x = 3; x < DeckWidth - 3 && openCorner == Vector2.zero; x++)
+                if (CanStand(new Vector2(x, z), 2.3f)) openCorner = new Vector2(x, z);
+        var bend = new Queue<Vector2>();
+        Require(openCorner != Vector2.zero && QueueHunterBend(bend, openCorner - Vector2.right * 2,
+            openCorner, openCorner + Vector2.up * 2) && bend.Count == 4
+            && !bend.Contains(openCorner) && bend.Any(p => p.x < openCorner.x && p.y > openCorner.y),
+            "a right-angle grid junction becomes collision-checked diagonal arc segments");
+
         var wallSide = new Vector2(13.8f, 7.4f);
         Require(CanStand(wallSide, HunterRadius) && !HunterFits(wallSide, Vector2.right),
             "the long body needs more clearance than its center at the bridge bulkhead");

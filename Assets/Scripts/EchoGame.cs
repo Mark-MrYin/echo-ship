@@ -84,8 +84,8 @@ public sealed partial class EchoPrototype
         PollRoom();
         if (!NeedsLobby && Application.isFocused && Input.GetKeyDown(KeyCode.Escape))
         {
-            if (mapOpen && Playing) mapOpen = false;
-            else if (Playing && DeviceOpen) LeaveDevice();
+            if (mapOpen && Playing) { PlayHudButton(); mapOpen = false; }
+            else if (Playing && DeviceOpen) { PlayHudButton(); LeaveDevice(); }
             else
             {
                 if (paused) PlayerPrefs.Save();
@@ -103,13 +103,13 @@ public sealed partial class EchoPrototype
         if (!NeedsLobby && Playing && Application.isFocused)
         {
             if (Practice && Input.GetKeyDown(KeyCode.Tab)) SwitchRole();
-            if (Input.GetKeyDown(KeyCode.M)) mapOpen = !mapOpen;
+            if (ReadHudShortcut(KeyCode.M)) mapOpen = !mapOpen;
             if (!mapOpen && DeviceOpen && Input.GetMouseButtonDown(1)) LeaveDevice();
             if (CanLook && Cursor.lockState == CursorLockMode.Locked)
                 Look(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
             if (!mapOpen && Input.GetKeyDown(KeyCode.E)) InteractFromView();
             if (Tactical && !mapOpen) ReadConsole();
-            if (!mapOpen && CanOperateBridgeGate && Input.GetKeyDown(KeyCode.Z)) ToggleBridgeGate();
+            if (!mapOpen && CanOperateBridgeGate && ReadHudShortcut(KeyCode.Z)) ToggleBridgeGate();
             if (CanLook && Input.GetKeyDown(KeyCode.Space))
                 Repel();
             Vector2 axes = CanLook ? new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")) : Vector2.zero;
@@ -319,20 +319,20 @@ public sealed partial class EchoPrototype
 
     private void ReadConsole()
     {
-        if (Input.GetKeyDown(KeyCode.Alpha1)) HandleConsole(1);
-        if (Input.GetKeyDown(KeyCode.Alpha5)) HandleConsole(5);
-        if (Input.GetKeyDown(KeyCode.Alpha2)) HandleConsole(2);
-        if (Input.GetKeyDown(KeyCode.Alpha3)) HandleConsole(3);
-        if (Input.GetKeyDown(KeyCode.Alpha4)) HandleConsole(4);
+        if (ReadHudShortcut(KeyCode.Alpha1)) HandleConsole(1);
+        if (ReadHudShortcut(KeyCode.Alpha5)) HandleConsole(5);
+        if (ReadHudShortcut(KeyCode.Alpha2)) HandleConsole(2);
+        if (ReadHudShortcut(KeyCode.Alpha3)) HandleConsole(3);
+        if (ReadHudShortcut(KeyCode.Alpha4)) HandleConsole(4);
         for (int slot = 1; slot <= 4; slot++)
-            if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha5 + slot))) AdjustPuzzle(slot - 1);
-        if (!PuzzleSent && Input.GetKeyDown(KeyCode.F)) SendConfiguration();
+            if (ReadHudShortcut((KeyCode)((int)KeyCode.Alpha5 + slot), choice: true)) AdjustPuzzle(slot - 1);
+        if (!PuzzleSent && ReadHudShortcut(KeyCode.F, choice: true)) SendConfiguration();
         if (step == Step.Cargo)
         {
             int direction = (Input.GetKey(KeyCode.RightArrow) ? 1 : 0) - (Input.GetKey(KeyCode.LeftArrow) ? 1 : 0);
             if (direction != 0) AdjustModuleRail(direction);
         }
-        if (Input.GetKeyDown(KeyCode.X)) StartRoomBroadcast(monitor);
+        if (ReadHudShortcut(KeyCode.X)) StartRoomBroadcast(monitor);
     }
 
     private void HandleConsole(int command)
@@ -526,7 +526,8 @@ public sealed partial class EchoPrototype
             cargoHunter.Recovering = false;
         }
 
-        float distance = Vector2.Distance(cargoHunter.Position, route[patrol]);
+        Vector2 destination = HunterPatrolDestination(cargoHunter, route, patrol);
+        float distance = Vector2.Distance(cargoHunter.Position, destination);
         if (distance < patrolClosest - .15f)
         {
             patrolClosest = distance;
@@ -534,14 +535,16 @@ public sealed partial class EchoPrototype
         }
         else patrolStall += dt;
 
-        if (distance < .35f || patrolStall >= 4.5f)
+        int nextPatrol = (patrol + 1) % route.Length;
+        if (distance < .35f || patrolStall >= 4.5f || CanLeadHunterPatrolTurn(cargoHunter, destination, route[nextPatrol]))
         {
-            patrol = (patrol + 1) % route.Length;
+            patrol = nextPatrol;
             patrolClosest = float.PositiveInfinity;
             patrolStall = 0;
             cargoHunter.Repath = 0;
+            destination = HunterPatrolDestination(cargoHunter, route, patrol);
         }
-        DriveHunter(cargoHunter, route[patrol], step >= Step.Power ? 2.45f : 2f, dt);
+        DriveHunter(cargoHunter, destination, step >= Step.Power ? 2.45f : 2f, dt);
     }
 
     private void DamageActor(Actor victim)

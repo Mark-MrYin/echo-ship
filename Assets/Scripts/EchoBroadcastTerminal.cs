@@ -135,6 +135,6 @@ public sealed partial class EchoPrototype
         string caption = onAir ? $"{BroadcastPhaseLabel} · {Mathf.CeilToInt(broadcastRemaining)} 秒" :
             step < Step.Cargo ? "声诱广播 · 接线后启用" : $"声诱广播 · {BroadcastCost} 格";
         Label(label, caption, 14, accent, true, TextAnchor.MiddleCenter);
-        if (GUI.Button(hit, GUIContent.none, GUIStyle.none)) ClickMonitoredBroadcast();
+        if (ClickHudButton(hit)) ClickMonitoredBroadcast();
     }
 }

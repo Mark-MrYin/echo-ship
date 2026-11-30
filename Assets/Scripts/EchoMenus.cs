@@ -62,7 +62,7 @@ public sealed partial class EchoPrototype
         var menus = new GameObject("回声号菜单");
         menus.transform.SetParent(transform, false);
         menuButtonSpeaker = MakeSoundSource(menus, 0);
-        menuButtonClick = CreateMenuButtonClick();
+        menuButtonClick = CreateButtonClick("菜单确认键", 820, 2480, 1320);
         menus.SetActive(false);
         var document = menus.AddComponent<UIDocument>();
         document.panelSettings = menuPanel;
@@ -133,15 +133,15 @@ public sealed partial class EchoPrototype
 
     private void BuildRoomActions(VisualElement actions)
     {
-        LobbyCommand(actions, "host-room", "创建房间", "外勤", true, () => HostRoom());
-        LobbyCommand(actions, "open-join", "加入房间", "中控", false, () => { roomStatus = ""; joinFormOpen = true; });
-        LobbyCommand(actions, "start-practice", "单人测试", "", false, () => { roomMode = RoomMode.Practice; Restart(); });
+        LobbyCommand(actions, "host-room", "创建房间", "外勤", () => HostRoom());
+        LobbyCommand(actions, "open-join", "加入房间", "中控", () => { roomStatus = ""; joinFormOpen = true; });
+        LobbyCommand(actions, "start-practice", "单人测试", "", () => { roomMode = RoomMode.Practice; Restart(); });
         menuStatus = MenuLabel(actions, roomStatus, "room-error");
     }
 
-    private void LobbyCommand(VisualElement actions, string id, string caption, string role, bool primary, Action activate)
+    private void LobbyCommand(VisualElement actions, string id, string caption, string role, Action activate)
     {
-        var command = MenuButton(actions, "", primary ? "lobby-command lobby-command-primary" : "lobby-command", activate);
+        var command = MenuButton(actions, "", "lobby-command", activate);
         command.name = id;
         command.tooltip = string.IsNullOrEmpty(role) ? caption : $"{caption} · {role}";
         MenuElement(command, "command-mark").pickingMode = PickingMode.Ignore;
@@ -255,7 +255,7 @@ public sealed partial class EchoPrototype
         MenuButton(actions, "继续游戏 · Esc", "action-primary", () => { PlayerPrefs.Save(); paused = false; SyncCursor(); });
         if (Practice) MenuButton(actions, "重新开始", "action-secondary", Restart);
         MenuButton(actions, "返回主菜单", "action-secondary", ReturnToLobby);
-        MenuButton(actions, "退出游戏", "action-quiet", Application.Quit);
+        MenuButton(actions, "退出游戏", "action-secondary", Application.Quit);
     }
 
     private void MenuSlider(VisualElement parent, string caption, float min, float max, float initial, bool isFov)
@@ -313,18 +313,18 @@ public sealed partial class EchoPrototype
         return button;
     }
 
-    private static AudioClip CreateMenuButtonClick()
+    private static AudioClip CreateButtonClick(string name, float toneFrequency, float contactFrequency, int sampleCount)
     {
-        const int sampleRate = 24000, sampleCount = 1320;
+        const int sampleRate = 24000;
         var samples = new float[sampleCount];
         for (int i = 0; i < samples.Length; i++)
         {
             float time = i / (float)sampleRate;
             float amplitude = Mathf.Min(i / 34f, 1) * Mathf.Pow(1 - i / (float)sampleCount, 3);
-            float tone = Mathf.Sin(Mathf.PI * 2 * (820 * time - 1600 * time * time));
-            samples[i] = amplitude * (.24f * tone + .058f * Mathf.Sin(Mathf.PI * 2 * 2480 * time));
+            float tone = Mathf.Sin(Mathf.PI * 2 * (toneFrequency * time - 1600 * time * time));
+            samples[i] = amplitude * (.24f * tone + .058f * Mathf.Sin(Mathf.PI * 2 * contactFrequency * time));
         }
-        var clip = AudioClip.Create("菜单确认键", sampleCount, 1, sampleRate, false);
+        var clip = AudioClip.Create(name, sampleCount, 1, sampleRate, false);
         clip.SetData(samples, 0);
         return clip;
     }
