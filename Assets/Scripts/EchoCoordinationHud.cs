@@ -231,6 +231,7 @@ public sealed partial class EchoPrototype
             Step.Wiring => "货舱接线",
             Step.Cargo => "动力模块货柜",
             Step.Power => "动力配电",
+            Step.Authorization => "舰长授权",
             _ => "样品隔离"
         };
         string status = puzzlePassed ? "验收通过" : "验收失败";
@@ -296,11 +297,14 @@ public sealed partial class EchoPrototype
         Label(new Rect(side, y + 104, 130, 27), !FieldAtModule ? "等待外勤就位" : moduleRailJammed ? "滑轨卡住" : centered ? "滑轨居中" : moduleRailOffset < 0 ? "模块向左偏" : "模块向右偏", 16, state, true);
         string next = !FieldAtModule ? "外勤到货柜后开始" : centered ? "外勤长按 E 抽拉" : moduleRailOffset < 0 ? "→ 向右微调" : "← 向左微调";
         Label(new Rect(side, y + 134, 130, 25), next, 14, FieldAtModule ? state : soft);
-        Label(new Rect(side, y + 174, 130, 20), "青色带为居中区", 12, soft);
+        string noise = clock < moduleNoiseUntil ? "滑轨声已引起注意"
+            : clock < moduleNoisePendingUntil ? "滑轨声正在传播" : "青色带为居中区";
+        Label(new Rect(side, y + 174, 130, 20), noise, 12, clock < moduleNoiseUntil ? amber : soft);
         bool enabled = GUI.enabled;
-        GUI.enabled = enabled && FieldAtModule;
-        if (CommandButton(new Rect(x, y + 207, 164, 34), "向左微调", "←", FieldAtModule && !centered && moduleRailOffset > 0)) AdjustModuleRail(-1);
-        if (CommandButton(new Rect(x + 172, y + 207, 164, 34), "向右微调", "→", FieldAtModule && !centered && moduleRailOffset < 0)) AdjustModuleRail(1);
+        GUI.enabled = enabled && FieldAtModule && moduleRailOffset > 0;
+        if (CommandButton(new Rect(x, y + 207, 164, 34), "向左微调", "←", GUI.enabled && !centered)) AdjustModuleRail(-1);
+        GUI.enabled = enabled && FieldAtModule && moduleRailOffset < 0;
+        if (CommandButton(new Rect(x + 172, y + 207, 164, 34), "向右微调", "→", GUI.enabled && !centered)) AdjustModuleRail(1);
         GUI.enabled = enabled;
         GUI.matrix = matrix;
     }
@@ -309,11 +313,7 @@ public sealed partial class EchoPrototype
     {
         var box = new Rect(HudMargin, BelowMissionHud, 434, 58);
         Panel(box, red);
-        string status = incursion == Incursion.Alert ? $"强制回收信号 · 舰桥预警 {Mathf.CeilToInt(breachTimer)} 秒" :
-            incursion == Incursion.AtHatch && !BridgeGateBroken ? $"实验体正在撞门 · 防御闸耐久 {bridgeGateIntegrity}%" :
-            incursion == Incursion.Corridor || BridgeGateBroken && incursion == Incursion.AtHatch ? "实验体循收容信号逼近舰桥" :
-            cargoHunter.Target == control ? "实验体正在追踪回收操作员" :
-            cargoHunter.Target == field ? "实验体正在追踪外勤" : "实验体正在舰桥搜寻";
+        string status = $"实验体正在撞门 · 防御闸耐久 {bridgeGateIntegrity}%";
         string advice = role == 0 ? $"中控生命 {controlHp}/3" :
             incursion == Incursion.AtHatch && !BridgeGateBroken ? "离台到闸门内侧长按 R 修补 · 也可广播引开" :
             Tactical ? "Z 操作防御闸 · 切换监控后 X 广播" : "空格击退";

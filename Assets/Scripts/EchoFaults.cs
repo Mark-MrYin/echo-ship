@@ -20,6 +20,49 @@ public sealed partial class EchoPrototype
     private byte faultNumber, playedFault;
     private AudioSource faultSpeaker;
     private AudioClip generatorFaultSound, puzzleFaultSound;
+    private const float ModuleSlideNoiseRange = 12f, ModuleReleaseNoiseRange = 17f;
+    private const float ModuleResonanceTravel = .55f;
+    private const float ModuleDeckNoiseRange = 70f;
+    private float nextModuleNoiseCheck, moduleNoiseUntil, moduleNoisePendingUntil, moduleNoisePendingRange;
+
+    private void SignalModuleNoise(bool released)
+    {
+        float range = released || modulePickupProgress >= ModuleResonanceTravel ? ModuleDeckNoiseRange : ModuleSlideNoiseRange;
+        if (released || range > moduleNoisePendingRange) nextModuleNoiseCheck = clock;
+        if (clock >= moduleNoisePendingUntil) moduleNoisePendingRange = range;
+        else moduleNoisePendingRange = Mathf.Max(moduleNoisePendingRange, range);
+        moduleNoisePendingUntil = Mathf.Max(moduleNoisePendingUntil, clock + (released ? 16f : range == ModuleDeckNoiseRange ? 12f : 5f));
+        TryHearModuleNoise();
+    }
+
+    private void TryHearModuleNoise()
+    {
+        if (clock >= moduleNoisePendingUntil || clock < nextModuleNoiseCheck) return;
+        nextModuleNoiseCheck = clock + .65f;
+        Vector2 source = markers[2].Position;
+        // Sound can turn through a doorway before the hunter has room to turn its whole body.
+        bool distant = moduleNoisePendingRange == ModuleDeckNoiseRange;
+        if (!HunterHearsPoint(cargoHunter, source, moduleNoisePendingRange, distant ? 10000 : 1600)) return;
+        if (clock >= moduleNoiseUntil && cargoHunter.Target == null) ResetHunterRoute(cargoHunter);
+        moduleNoisePendingUntil = 0;
+        cargoHunter.WanderUntil = 0;
+        moduleNoiseUntil = Mathf.Max(moduleNoiseUntil, clock + (distant ? 40f : 12f));
+    }
+
+    private bool InvestigateModuleNoise(float dt)
+    {
+        if (clock >= moduleNoiseUntil) return false;
+        if (EngageHunter(cargoHunter, dt, 4.35f, 1.8f)) return true;
+        Vector2 cabinet = markers[2].Position;
+        if (!Near(cargoHunter.Position, cabinet, .82f))
+            DriveHunter(cargoHunter, cabinet, 3.4f, dt);
+        else
+        {
+            moduleNoiseUntil = Mathf.Min(moduleNoiseUntil, clock + 3f);
+            TurnHunter(cargoHunter, new Vector2(-cargoHunter.Facing.y, cargoHunter.Facing.x), dt * .28f);
+        }
+        return true;
+    }
 
     private static int DrawDifferentIndex(int count, int previous)
     {
@@ -56,7 +99,7 @@ public sealed partial class EchoPrototype
             faultSearchRemaining = 0;
             return;
         }
-        if (cargoHunter.AttackAge >= AttackDuration || cargoHunter.SwingTarget == null) ClearHunterPursuit();
+        if (cargoHunter.Target == null && cargoHunter.SwingTarget == null) ResetHunterRoute(cargoHunter);
         faultSearchRemaining = 26f;
         faultArrived = false;
     }
@@ -67,35 +110,16 @@ public sealed partial class EchoPrototype
         faultSearchRemaining = Mathf.Max(0, faultSearchRemaining - dt);
         if (faultSearchRemaining == 0)
         {
-            cargoHunter.Repath = 0;
-            cargoHunter.Path.Clear();
+            if (cargoHunter.Target == null) ResetHunterRoute(cargoHunter);
             if (incursion == Incursion.AtHatch && !Near(cargoHunter.Position, hatchApproach, .6f))
-            {
-                incursion = Incursion.Corridor;
-                corridorIndex = bridgeRoute.Length - 2;
-            }
-            if (incursion == Incursion.Hunt && !roomBounds[1].Contains(cargoHunter.Position))
-            {
-                incursion = Incursion.Corridor;
-                corridorIndex = 0;
-            }
+                incursion = Incursion.Quiet;
             return false;
         }
 
         bool bridgeFault = faultSite != FaultSite.FieldTerminal && step >= Step.Cargo;
-        if (bridgeFault && incursion != Incursion.Hunt && roomBounds[1].Contains(cargoHunter.Position))
-        {
-            faultSearchRemaining = 0;
-            EnterBridgeHunt();
-            return true;
-        }
-
-        if (cargoHunter.Stun > 0 || HunterSees(cargoHunter, field) || HunterSees(cargoHunter, control)
-            || cargoHunter.AttackAge < AttackDuration && cargoHunter.SwingTarget != null)
-        {
-            EngageHunter(cargoHunter, dt, 4.35f, 1.8f, incursion == Incursion.Hunt);
-            return true;
-        }
+        if ((cargoHunter.Target != null || cargoHunter.Stun > 0 || cargoHunter.SwingTarget != null
+            || HunterSees(cargoHunter, field) || HunterSees(cargoHunter, control))
+            && EngageHunter(cargoHunter, dt, 4.35f, 1.8f)) return true;
 
         bool blockedAtBridge = bridgeFault && !doors[BridgeGate].Open
             && cargoHunter.Position.y > BridgeHatch.y;

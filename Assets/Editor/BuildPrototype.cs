@@ -65,6 +65,12 @@ public static class BuildPrototype
 
     private static void AssignArtwork(EchoPrototype target)
     {
+        target.hidingLockerShell = LoadRequired<TextAsset>(Art + "HidingLockerShell.bytes");
+        target.hidingLockerFrame = LoadRequired<TextAsset>(Art + "HidingLockerFrame.bytes");
+        target.hidingLockerFace = LoadRequired<TextAsset>(Art + "HidingLockerFace.bytes");
+        target.hidingLockerDoor = LoadRequired<TextAsset>(Art + "HidingLockerDoor.bytes");
+        target.hidingLockerRightFace = LoadRequired<TextAsset>(Art + "HidingLockerRightFace.bytes");
+        target.hidingLockerRightDoor = LoadRequired<TextAsset>(Art + "HidingLockerRightDoor.bytes");
         target.artworkModels = Array.ConvertAll(ModelNames, name => LoadRequired<TextAsset>(Art + name + ".bytes"));
         target.crewMotionData = LoadRequired<TextAsset>(Art + "CrewMotion.bytes");
         target.hunterRigData = LoadRequired<TextAsset>(Art + "FacelessHunterRig.bytes");

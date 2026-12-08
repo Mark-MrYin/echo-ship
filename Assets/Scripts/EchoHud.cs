@@ -10,11 +10,13 @@ public sealed partial class EchoPrototype
     private readonly Color soft = new Color(.69f, .77f, .78f);
     private readonly Color white = new Color(.93f, .97f, .97f);
     private readonly Color line = new Color(.22f, .32f, .35f);
+    private static readonly Color DefenseDoorAccent = new Color(1f, .68f, .31f);
+    private static readonly Color SideDoorAccent = new Color(.80f, .69f, 1f);
     private Color RoleAccent => role == 0 ? amber : cyan;
     private static float HudScale => Mathf.Min(Screen.width / 1366f, Screen.height / 768f);
     private static readonly string[] Headings = { "北", "东北", "东", "东南", "南", "西南", "西", "西北" };
     private const float HudMargin = 22;
-    private const float MissionHudHeight = 164;
+    private const float MissionHudHeight = 144, VitalsHudHeight = 66;
     private const float BelowMissionHud = HudMargin + MissionHudHeight + 6;
     private readonly string[] titles = { "让舰桥上线", "接入货舱设备", "取回动力模块", "恢复应急供电",
         "取得舰长授权", "解除逃生舱联锁", "配置撤离门禁", "双人登舱", "逃生成功" };
@@ -47,10 +49,12 @@ public sealed partial class EchoPrototype
             DrawMap(new Rect((width - 930) / 2, (height - 554) / 2, 930, 554), true);
             if (step == Step.Launch) DrawEvacuationTimer(width);
             DrawPuzzleResult(width);
+            DrawVitals(height);
             return;
         }
 
         DrawMissionHud();
+        DrawVitals(height);
         var miniMap = new Rect(width - 250, HudMargin, 228, 150);
         DrawMap(miniMap, false);
         if (Tactical) DrawConsole(new Rect(width - 388, miniMap.yMax + 12, 366, 513));
@@ -69,9 +73,15 @@ public sealed partial class EchoPrototype
         }
         else if (CanLook)
         {
-            var equipment = NearbyEquipment();
+            int locker = Selected.HidingLocker >= 0 ? Selected.HidingLocker : NearbyHidingLocker();
+            var equipment = locker < 0 ? NearbyEquipment() : ((Vector2 point, float height, string label)?)null;
             DrawWorldMarker(width, height, equipment);
             DrawFirstPersonReticle(width, height, equipment);
+            if (locker >= 0)
+            {
+                string action = Selected.HidingLocker >= 0 ? "E  离开柜子" : hidingLockers[locker].Open ? "E  躲进柜子" : "E  打开柜门";
+                Label(new Rect(width / 2 - 135, height / 2 + 22, 270, 32), action, 17, white, true, TextAnchor.MiddleCenter);
+            }
         }
         DrawHatchRepair(width, height);
         DrawNotice(height);
@@ -84,7 +94,59 @@ public sealed partial class EchoPrototype
         Fill(new Rect(frame.x - 1, frame.yMax, frame.width + 2, 1), line);
         Fill(new Rect(frame.x - 1, frame.y, 1, frame.height), line);
         Fill(new Rect(frame.xMax, frame.y, 1, frame.height), line);
-        Label(new Rect(frame.x, frame.y - 31, 180, 25), $"{feeds[monitor].Button} · {feeds[monitor].Name}", 15, cyan, true);
+        bool cargo = monitor == 1 || monitor == PulseMonitor;
+        bool bridgeFeed = monitor == 3 || monitor == 4;
+        bool escapeFeed = monitor == 7;
+        bool hasDoors = cargo || bridgeFeed || escapeFeed;
+        Label(new Rect(frame.x, frame.y - (cargo ? 73 : hasDoors ? 59 : 31), 180, 25), $"{feeds[monitor].Button} · {feeds[monitor].Name}", 15, cyan, true);
+        if (cargo)
+        {
+            float column = (frame.width - 6) / 2;
+            DrawMonitorDoor(frame, new Rect(frame.x, frame.y - 46, column, 42), "C-Main", "C1", "主隔离门", cyan);
+            DrawMonitorDoor(frame, new Rect(frame.x + column + 6, frame.y - 46, column, 42), "C-Side", "C2", "应急侧门", SideDoorAccent);
+        }
+        if (bridgeFeed)
+            DrawMonitorDoor(frame, new Rect(frame.x, frame.y - 32, Mathf.Min(frame.width, 310), 28),
+                BridgeGate, "B1", "舰桥防御闸", DefenseDoorAccent);
+        if (escapeFeed)
+            DrawMonitorDoor(frame, new Rect(frame.x, frame.y - 32, Mathf.Min(frame.width, 225), 28), "A-F", "F1", "逃生舱门", cyan);
+    }
+
+    private void DrawMonitorDoor(Rect frame, Rect badge, string id, string code, string name, Color accent)
+    {
+        Door door = doors[id];
+        string state = DoorStatus(id);
+        Panel(badge, accent);
+        bool stacked = badge.height > 30;
+        var text = new Rect(badge.x + 8, badge.y + (stacked ? 2 : 0), badge.width - 16, stacked ? 18 : badge.height);
+        Label(text, $"{code}  {name}", 13, accent, true);
+        if (stacked) text.y += 18;
+        Label(text, state, 13, id == BridgeGate && (BridgeAlarm || BridgeGateBroken) ? red : white,
+            true, stacked ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight);
+        Vector2 point = MonitorScreenPoint(World(door.Center), frame);
+        point.x += monitor == 1 ? -29 : 29;
+        point.x = Mathf.Clamp(point.x, frame.xMin + 15, frame.xMax - 15);
+        point.y = Mathf.Clamp(point.y, frame.yMin + 12, frame.yMax - 12);
+        var tag = new Rect(point.x - 14, point.y - 10, 28, 20);
+        Rounded(tag, plate, 3);
+        Fill(new Rect(tag.x + 2, tag.y + 2, 2, tag.height - 4), accent);
+        Label(tag, code, 11, accent, true, TextAnchor.MiddleCenter);
+    }
+
+    private string DoorStatus(string id)
+    {
+        Door door = doors[id];
+        if (id == BridgeGate && BridgeGateBroken) return "损毁";
+        if (door.Open && door.Progress < .99f) return "开启中";
+        if (!door.Open && door.Progress > .01f) return "关闭中";
+        if (id == "C-Main")
+        {
+            if (!door.Open && cargoSealUntil > clock) return $"封锁 {Mathf.CeilToInt(cargoSealUntil - clock)}秒";
+            if (door.Open && cargoSealReadyAt > clock) return $"开启 · 复位 {Mathf.CeilToInt(cargoSealReadyAt - clock)}秒";
+        }
+        if (id == "C-Side" && door.Open) return "常开";
+        if (id == BridgeGate) return $"{(door.Open ? "开启" : "锁定")} · {bridgeGateIntegrity}%";
+        return door.Open ? "开启" : "关闭";
     }
 
     private void DrawMissionHud()
@@ -104,7 +166,13 @@ public sealed partial class EchoPrototype
         DrawObjectiveStep(x + 255, y + 55, "F 双人撤离", objective, 3);
         Label(new Rect(x, y + 82, 340, 27), titles[(int)step], 21, white, true);
         if (detail.Length > 0) Label(new Rect(x, y + 110, 340, 20), detail, 14, soft);
-        float vitalsY = box.yMax - 27;
+    }
+
+    private void DrawVitals(float height)
+    {
+        var box = new Rect(HudMargin, height - HudMargin - VitalsHudHeight, 366, VitalsHudHeight);
+        float x = box.x + 13, vitalsY = box.y + 10;
+        Panel(box, RoleAccent);
         int life = role == 0 ? health : controlHp;
         Label(new Rect(x, vitalsY, 36, 20), "生命", 13, soft);
         DrawSegments(new Rect(x + 36, vitalsY + 6, 57, 8), life, role == 0 ? FieldMaxHealth : 3, life <= 1 ? red : RoleAccent);
@@ -113,6 +181,9 @@ public sealed partial class EchoPrototype
             Label(new Rect(x + 177, vitalsY, 79, 20), LogisticsAvailable ? $"克隆电力 {energy}/{LogisticsCloneCost}" : "克隆舱离线",
                 13, LogisticsAvailable && energy >= LogisticsCloneCost ? white : soft);
         if (Practice) Label(new Rect(x + 248, vitalsY, 92, 20), "TAB 换岗", 13, soft, false, TextAnchor.MiddleRight);
+        Label(new Rect(x, vitalsY + 23, 36, 20), "体力", 13, soft);
+        DrawMeter(new Rect(x + 36, vitalsY + 30, 132, 8), Selected.Stamina, Selected.Exhausted ? amber : RoleAccent);
+        if (Selected.Exhausted) Label(new Rect(x + 177, vitalsY + 23, 103, 20), "体力恢复中", 13, amber);
     }
 
     private void DrawObjectiveStep(float x, float y, string label, int current, int index)
@@ -140,7 +211,7 @@ public sealed partial class EchoPrototype
         textStyle.fontSize = 15;
         textStyle.fontStyle = FontStyle.Normal;
         float width = Mathf.Clamp(textStyle.CalcSize(new GUIContent(message)).x + 40, 140, 690);
-        var box = new Rect(HudMargin, height - 62, width, 40);
+        var box = new Rect(HudMargin, height - HudMargin - VitalsHudHeight - 48, width, 40);
         Panel(box, threat ? red : RoleAccent);
         Label(new Rect(box.x + 13, box.y, box.width - 26, box.height), message, 15, white);
     }
@@ -155,11 +226,15 @@ public sealed partial class EchoPrototype
     {
         if (role == 1) return ControlMissionDetail();
         if (step == Step.Boot) return "中控上线后，外勤可接入 C 货舱接线台。";
+        if (AtCargoSideRelease) return "侧门通往前区 · 开启后实验体也能通过。";
         if (step == Step.Cargo && FieldAtModule)
         {
             string progress = $"抽取 {Mathf.FloorToInt(100 * modulePickupProgress / ModuleSlideTime)}% · 止退 {ModuleStopsPassed}/{ModuleStopCount}";
             return progress + " · 长按 E 拉向终点";
         }
+        if (step == Step.Authorization && AtCaptainPanel)
+            return AuthorizationArmed ? $"授权剩 {Mathf.CeilToInt(authorizationUntil - clock)} 秒 · 对准终端长按 E"
+                : "等待中控发起授权。终端握手声会引来实验体。";
         if (step == Step.Power && moduleInstalled && !powerRequested) return "模块已安装，外勤按 E 接入配电终端。";
         if (ActivePuzzleMarker < 0) return details[(int)step];
         if (PuzzlePanelVisible) return "";
@@ -182,7 +257,8 @@ public sealed partial class EchoPrototype
             Step.Wiring => "看 C 前监控，等外勤接入货舱接线台。",
             Step.Cargo => FieldAtModule ? "用 ← / → 校正滑轨，协助外勤抽取模块。" : "看 C 后监控，等外勤到取件柜。",
             Step.Power => moduleInstalled ? "等外勤接入 D 配电终端，准备配电。" : "看 D 监控，等外勤安装动力模块。",
-            Step.Authorization => "看 G 监控，引导外勤到舰长授权终端。",
+            Step.Authorization => AuthorizationArmed ? $"授权剩 {Mathf.CeilToInt(authorizationUntil - clock)} 秒 · 监控外勤周围"
+                : AtCaptainPanel ? "外勤已就位 · 按 F 开启授权窗口。" : "看 G 监控，引导外勤到舰长授权终端。",
             Step.Isolation => "等外勤接入 G 隔离终端，准备分配通道。",
             Step.Evacuation => doors[BridgeGate].Open ? "按 4 解锁 F 逃生舱并启动撤离。" : "先按 Z 打开防御闸，再按 4 启动撤离。",
             _ => ""
@@ -201,9 +277,12 @@ public sealed partial class EchoPrototype
         var area = new Rect(x - 116, y + 22, 232, 31);
         Panel(area, ready ? cyan : line);
         bool atCargoModule = ready && step == Step.Cargo && target.Value.point == Equipment[2];
-        string key = atCargoModule ? moduleRailJammed ? "" : "长按 E   " : "E   ";
+        bool atCaptain = ready && step == Step.Authorization && target.Value.point == Equipment[4];
+        string key = atCaptain ? AuthorizationArmed ? "长按 E   " : "" : atCargoModule ? moduleRailJammed ? "" : "长按 E   " : "E   ";
         string hint = ready ? key + target.Value.label : "准星移向设备";
         Label(area, hint, 16, ready ? white : soft, true, TextAnchor.MiddleCenter);
+        if (atCaptain && AuthorizationArmed)
+            DrawMeter(new Rect(area.x, area.yMax + 5, area.width, 6), authorizationProgress / AuthorizationHoldTime, cyan);
         if (atCargoModule)
         {
             Color state = moduleRailJammed ? red : Mathf.Abs(moduleRailOffset) <= ModuleRailCentered ? cyan : amber;
@@ -216,6 +295,8 @@ public sealed partial class EchoPrototype
             Fill(new Rect(center - 1, gauge.y + 21, 2, 9), soft);
             Rounded(new Rect(center + moduleRailOffset * (gauge.width / 2 - 14) - 3, gauge.y + 21, 6, 9), state, 2);
             DrawMeter(new Rect(area.x, gauge.yMax + 5, area.width, 5), modulePickupProgress / ModuleSlideTime, cyan);
+            string cover = $"主隔离门 {DoorStatus("C-Main")} · {(SideOpen ? "侧门可通行" : "后区可释放侧门")}";
+            Label(new Rect(area.x - 65, gauge.yMax + 13, area.width + 130, 22), cover, 13, white, true, TextAnchor.MiddleCenter);
         }
     }
 
@@ -293,7 +374,7 @@ public sealed partial class EchoPrototype
         GUI.enabled = commandsEnabled && generatorLockout <= 0;
         if (CommandButton(new Rect(x + 172, y + 144, column, 33), generatorLockout > 0 ? "发电机锁定" : "手摇发电", "5")) HandleConsole(5);
         GUI.enabled = commandsEnabled;
-        if (CommandButton(new Rect(x, y + 183, column, 33), doors["C-Main"].Open ? "封锁隔离门" : "开启隔离门", "2")) HandleConsole(2);
+        if (CommandButton(new Rect(x, y + 183, column, 33), doors["C-Main"].Open ? "主隔离门 · 封锁" : "主隔离门 · 开启", "2")) HandleConsole(2);
         string pulseLabel = cameraPulseAiming ? "退出瞄准" : "脉冲摄像头";
         if (CommandButton(new Rect(x + 172, y + 183, column, 33), pulseLabel, "3")) HandleConsole(3);
         GUI.enabled = step >= Step.Cargo;
@@ -303,9 +384,7 @@ public sealed partial class EchoPrototype
         GUI.enabled = true;
 
         Color gateColor = BridgeGateBroken || BridgeAlarm ? red : bridgeGateIntegrity < 50 ? amber : cyan;
-        string hatch = BridgeGateBroken ? "防御闸已损毁" : $"防御闸 · {(doors[BridgeGate].Open ? "开启" : "锁定")}";
-        Label(new Rect(x, y + 263, 180, 24), hatch, 14, soft);
-        Label(new Rect(x + 244, y + 263, 92, 24), $"{bridgeGateIntegrity:0}%", 15, gateColor, true, TextAnchor.MiddleRight);
+        Label(new Rect(x, y + 263, full, 24), $"B1  舰桥防御闸 · {DoorStatus(BridgeGate)}", 14, DefenseDoorAccent);
         DrawMeter(new Rect(x, y + 289, full, 5), bridgeGateIntegrity / 100f, gateColor);
 
         Fill(new Rect(x, y + 302, full, 1), line);
@@ -330,6 +409,15 @@ public sealed partial class EchoPrototype
         if (step == Step.Evacuation)
         {
             if (CommandButton(new Rect(x, y + 449, full, 36), "解锁逃生舱并启动倒计时", "4", true)) HandleConsole(4);
+        }
+        else if (step == Step.Authorization)
+        {
+            if (AuthorizationArmed)
+            {
+                Label(new Rect(x, y + 447, full, 24), $"授权传输 · {authorizationProgress:F1} / {AuthorizationHoldTime:F0} 秒", 15, cyan, true);
+                DrawMeter(new Rect(x, y + 474, full, 6), authorizationProgress / AuthorizationHoldTime, cyan);
+            }
+            else if (CommandButton(new Rect(x, y + 449, full, 36), "发起舰长授权", "F", AtCaptainPanel)) SendConfiguration();
         }
         else Label(new Rect(x, y + 456, full, 22), "M 全舰地图     ESC / 右键 离台", 13, soft);
     }

@@ -17,7 +17,7 @@ public sealed partial class EchoPrototype
     private AudioSource hunterMusic;
     private float hunterMusicGain;
     private AudioSource generatorCrank, generatorFeedback;
-    private AudioSource moduleRailSpeaker;
+    private AudioSource moduleRailSpeaker, moduleReleaseSpeaker;
     private float previousModuleTravel, moduleRailSoundUntil;
     private AudioClip chargeSound;
     private AudioSource puzzleResultSpeaker;
@@ -86,10 +86,13 @@ public sealed partial class EchoPrototype
         generatorCrank.volume = .46f;
         generatorFeedback = MakeSoundSource(crank, 11);
         chargeSound = Sound("GeneratorCharge");
-        moduleRailSpeaker = MakeSoundSource(moduleRailCarriage.gameObject, 12);
+        moduleRailSpeaker = MakeSoundSource(moduleRailCarriage.gameObject, ModuleSlideNoiseRange);
         moduleRailSpeaker.clip = Sound("ModuleRail");
         moduleRailSpeaker.loop = true;
         moduleRailSpeaker.volume = .66f;
+        moduleReleaseSpeaker = MakeSoundSource(moduleRailCarriage.gameObject, ModuleReleaseNoiseRange);
+        moduleReleaseSpeaker.clip = Sound("ModuleRelease");
+        moduleReleaseSpeaker.volume = .76f;
         var fault = new GameObject("设备故障声源");
         fault.transform.SetParent(transform, false);
         faultSpeaker = MakeSoundSource(fault, 30);
@@ -176,6 +179,7 @@ public sealed partial class EchoPrototype
         generatorCrank.Stop();
         generatorFeedback.Stop();
         moduleRailSpeaker.Stop();
+        moduleReleaseSpeaker.Stop();
         previousModuleTravel = modulePickupProgress;
         moduleRailSoundUntil = 0;
         generatorWasTurning = false;
@@ -227,6 +231,7 @@ public sealed partial class EchoPrototype
         // Hosts and guests both have the physical travel value. Hold across gaps between room snapshots.
         float now = Time.unscaledTime;
         float travel = modulePickupProgress - previousModuleTravel;
+        bool released = previousModuleTravel < ModuleSlideTime && modulePickupProgress >= ModuleSlideTime;
         previousModuleTravel = modulePickupProgress;
         bool available = !NeedsLobby && Playing && step == Step.Cargo && !moduleRailJammed && FieldAtModule;
         if (!available || travel < 0) moduleRailSoundUntil = 0;
@@ -235,6 +240,7 @@ public sealed partial class EchoPrototype
         bool sliding = available && now < moduleRailSoundUntil;
         if (sliding && !moduleRailSpeaker.isPlaying) moduleRailSpeaker.Play();
         else if (!sliding && moduleRailSpeaker.isPlaying) moduleRailSpeaker.Stop();
+        if (released && !NeedsLobby && !failed) moduleReleaseSpeaker.Play();
     }
 
     private void UpdateHunterMusic(float dt)
@@ -280,7 +286,7 @@ public sealed partial class EchoPrototype
     }
 
     private bool HunterIsPursuing(Hunter hunter) =>
-        hunter.Target != null || incursion == Incursion.Corridor || incursion == Incursion.AtHatch;
+        hunter.Target != null || incursion == Incursion.AtHatch;
 
     private void ResetHunterAudio(Hunter hunter)
     {

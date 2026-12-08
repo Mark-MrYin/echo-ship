@@ -31,7 +31,7 @@ public sealed partial class EchoPrototype
         return (nearest - center).sqrMagnitude < radius * radius;
     }
 
-    private bool BridgeGateOccupied(Door gate)
+    private bool DoorwayOccupied(Door gate)
     {
         Vector2 body = cargoHunter.Facing * HunterBodyOffset;
         return OverlapsDoorOpening(gate, field.Position, PlayerRadius)
@@ -108,7 +108,7 @@ public sealed partial class EchoPrototype
         {
             Door gate = doors[BridgeGate];
             string state = BridgeGateBroken ? "防御闸已损毁" : !gate.Open ? "Z  开启防御闸"
-                : BridgeGateOccupied(gate) ? "防御闸门洞有占用" : energy == 0 ? "关闭防御闸需要 1 格蓄电" : "Z  关闭防御闸 · 1 格蓄电";
+                : DoorwayOccupied(gate) ? "防御闸门洞有占用" : energy == 0 ? "关闭防御闸需要 1 格蓄电" : "Z  关闭防御闸 · 1 格蓄电";
             var prompt = new Rect(width / 2 - 151, height - 130, 302, 33);
             Panel(prompt, BridgeGateBroken ? red : cyan);
             Label(prompt, state, 15, white, true, TextAnchor.MiddleCenter);

@@ -18,7 +18,7 @@ public sealed partial class EchoPrototype
     {
         ("舰桥控制台", "", Vector3.zero, Vector3.zero, Vector2.zero, Vector2.zero),
         ("货舱前区", "C 前", World(new Vector2(19.78f, 11.62f), 2.59f), World(new Vector2(25.2f, 17.8f), 1.05f), new Vector2(22.5f, 11), new Vector2(22.5f, 12.25f)),
-        ("货舱后区", "C 后", World(new Vector2(34.6f, 12.31f), 2.46f), World(new Vector2(35.2f, 18.4f), .88f), new Vector2(34.5f, 11), new Vector2(34.5f, 12.25f)),
+        ("货舱后区", "C 后", World(new Vector2(34.6f, 12.31f), 2.46f), World(new Vector2(35.2f, 18.4f), .88f), new Vector2(37f, 11), new Vector2(37f, 12.25f)),
         ("休息区", "A", World(new Vector2(12.28f, 22.52f), 2.59f), World(new Vector2(8.1f, 16.8f), 1.12f), new Vector2(6.2f, 13), new Vector2(7.7f, 16.5f)),
         ("舰桥", "B", World(new Vector2(12.72f, 8.57f), 2.59f), World(new Vector2(8.9f, 4.65f), 1.18f), new Vector2(7.5f, 2), new Vector2(7.5f, 3.25f)),
         ("动力区", "D", World(new Vector2(47.85f, 7.57f), 2.59f), World(new Vector2(43.1f, 4.9f), 1.18f), new Vector2(44, 2), new Vector2(44, 3.45f)),
@@ -50,6 +50,20 @@ public sealed partial class EchoPrototype
         }
     }
 
+    private Rect MonitorCoverage
+    {
+        get
+        {
+            Rect view = MonitoredRoom;
+            const float doorMargin = .85f;
+            if (monitor == 1) view.xMax += doorMargin;
+            else if (monitor == PulseMonitor) view.xMin -= doorMargin;
+            else if (monitor == 3) view.yMin = BridgeHatch.y - doorMargin;
+            else if (monitor == 4) view.yMax = BridgeHatch.y + doorMargin;
+            return view;
+        }
+    }
+
     private float MonitorWorkspaceLeft(float width, float height)
     {
         if (PuzzlePanelVisible) return CoordinationPanelBounds(width, height).xMax + 14;
@@ -61,7 +75,7 @@ public sealed partial class EchoPrototype
     private Rect MonitorFrame(float width, float height)
     {
         const float top = 151, bottom = 78;
-        Rect room = MonitoredRoom;
+        Rect room = MonitorCoverage;
         float left = MonitorWorkspaceLeft(width, height);
         float availableWidth = width - left - MonitorRightGutter;
         float scale = Mathf.Min(availableWidth / room.width, (height - top - bottom) / room.height);
@@ -85,13 +99,13 @@ public sealed partial class EchoPrototype
             max = Vector2.Max(max, point);
         }
         // Joints track the pose without using the skin's larger animation culling bounds.
-        float padding = Mathf.Max(5f, margin * frame.height / MonitoredRoom.height);
+        float padding = Mathf.Max(5f, margin * frame.height / MonitorCoverage.height);
         return Rect.MinMaxRect(min.x - padding, min.y - padding, max.x + padding, max.y + padding);
     }
 
     private void DrawMonitorTargets(Rect frame)
     {
-        Rect room = MonitoredRoom;
+        Rect room = MonitorCoverage;
         bool showCrew = room.Contains(field.Position);
         bool showHunter = room.Contains(cargoHunter.Position) && cargoHunter.Root.gameObject.activeInHierarchy;
         if (!showCrew && !showHunter) return;
@@ -173,11 +187,6 @@ public sealed partial class EchoPrototype
         broadcastFeed = 0;
         broadcastRemaining = 0;
         broadcastArrived = false;
-        activePatrol = null;
-        if (pendingWarning <= 0) return;
-        float warning = pendingWarning;
-        pendingWarning = 0;
-        BeginIntrusion(warning);
     }
 
     private void SimulateRoomBroadcast(float dt)
@@ -293,11 +302,13 @@ public sealed partial class EchoPrototype
                     reversing = false;
                     return target;
                 }
-                // At a cramped speaker, follow a clear line and back along it if there is no room to pivot.
-                bool rearward = Mathf.Abs(turn) > 90f;
-                float shortTurn = rearward ? Vector2.SignedAngle(cargoHunter.Facing, -heading) : turn;
-                if (Mathf.Abs(shortTurn) + .01f >= smallestTurn || !HunterTurnClear(start, cargoHunter.Facing, shortTurn)) continue;
-                smallestTurn = Mathf.Abs(shortTurn);
+                // Any valid forward pacing leg takes priority over a short pullback for clearance.
+                bool rearward = !HunterTurnClear(start, cargoHunter.Facing, turn);
+                if (rearward && (stride > .75f || !HunterTurnClear(start, cargoHunter.Facing,
+                    Vector2.SignedAngle(cargoHunter.Facing, -heading)))) continue;
+                float score = Mathf.Abs(turn) + (rearward ? 181f : 0);
+                if (score + .01f >= smallestTurn) continue;
+                smallestTurn = score;
                 fallback = target;
                 reverseFallback = rearward;
             }

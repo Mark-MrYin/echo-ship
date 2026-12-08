@@ -33,6 +33,12 @@ public sealed partial class EchoPrototype
     private void Look(float horizontal, float vertical)
     {
         Actor actor = Selected;
+        if (actor.HidingLocker >= 0)
+        {
+            actor.LockerLook.x = Mathf.Clamp(actor.LockerLook.x + horizontal * mouseSensitivity, -26f, 26f);
+            actor.LockerLook.y = Mathf.Clamp(actor.LockerLook.y - vertical * mouseSensitivity, -4f, 4f);
+            return;
+        }
         actor.Yaw = Mathf.Repeat(actor.Yaw + horizontal * mouseSensitivity, 360);
         actor.Pitch = Mathf.Clamp(actor.Pitch - vertical * mouseSensitivity, -78f, 78f);
     }
@@ -78,7 +84,8 @@ public sealed partial class EchoPrototype
         bool monitorView = MonitorView;
         Vector2 viewPosition = monitorView ? actor.Position : FirstPersonViewPosition(actor, dt);
         Quaternion viewAim = ViewAim(actor);
-        shipAudioListener.SetPositionAndRotation(World(viewPosition, EyeHeight), Quaternion.Euler(0, actor.Yaw, 0));
+        shipAudioListener.SetPositionAndRotation(World(viewPosition, EyeHeight),
+            actor.HidingLocker >= 0 ? viewAim : Quaternion.Euler(0, actor.Yaw, 0));
         UpdateRenderCost(monitorView);
         monitorFill.enabled = monitorView;
         monitorBackdrop.enabled = monitorView;
@@ -93,7 +100,7 @@ public sealed partial class EchoPrototype
         if (monitorView)
         {
             guestCameraActor = null;
-            Rect bounds = MonitoredRoom;
+            Rect bounds = MonitorCoverage;
             float scale = HudScale;
             float width = Screen.width / scale, height = Screen.height / scale;
             Rect frame = MonitorFrame(width, height);
@@ -114,6 +121,11 @@ public sealed partial class EchoPrototype
 
     private Vector2 FirstPersonViewPosition(Actor actor, float dt)
     {
+        if (actor.HidingLocker >= 0)
+        {
+            guestCameraActor = null;
+            return hidingLockers[actor.HidingLocker].Peek;
+        }
         if (!Guest || !roomReady)
         {
             guestCameraActor = null;
@@ -171,10 +183,19 @@ public sealed partial class EchoPrototype
         return lamp;
     }
 
-    private static Quaternion ViewAim(Actor actor) => Quaternion.Euler(actor.Pitch, actor.Yaw, 0);
+    private Quaternion ViewAim(Actor actor)
+    {
+        if (actor.HidingLocker < 0) return Quaternion.Euler(actor.Pitch, actor.Yaw, 0);
+        Vector2 front = hidingLockers[actor.HidingLocker].Front;
+        return Quaternion.LookRotation(World(front)) * Quaternion.Euler(actor.LockerLook.y, actor.LockerLook.x, 0);
+    }
 
     private static void AimShoulderLamp(Actor actor, Vector2 position, Quaternion aim)
     {
+        bool visible = actor.HidingLocker < 0;
+        GameObject lamp = actor.ShoulderLamp.gameObject;
+        if (lamp.activeSelf != visible) lamp.SetActive(visible);
+        if (!visible) return;
         Quaternion heading = Quaternion.Euler(0, actor.Yaw, 0);
         Vector3 shoulder = World(position, 1.41f) + heading * new Vector3(.25f, 0, .12f);
         actor.ShoulderLamp.transform.SetPositionAndRotation(shoulder, aim);
@@ -186,8 +207,8 @@ public sealed partial class EchoPrototype
         if (role == 1 && AtBridge && step < Step.Launch) return (ReaderPosition, ReaderHeight, "刷卡登录主控台");
         if (step == Step.Launch && Near(pos, markers[7].Position, 2)) return FieldTaskEquipment(7);
         if (role != 0) return null;
-        if (step >= Step.Cargo && !SideOpen && pos.x > 30.4f && Near(pos, new Vector2(31.2f, 23), 1.7f))
-            return (new Vector2(30f, 23), 1.30f, "解锁侧门");
+        if (AtCargoSideRelease)
+            return (doors["C-Side"].Center, 1.30f, "释放应急侧门");
         if (AtLogisticsClonePod)
             return (LogisticsClonePod, ClonePodInteractHeight, "查看克隆舱状态");
         if (AtLogisticsCharger)
@@ -205,7 +226,7 @@ public sealed partial class EchoPrototype
             Step.Wiring => "接入货舱接线台",
             Step.Cargo => moduleRailJammed ? "滑轨卡住" : "抽拉动力模块",
             Step.Power => moduleInstalled ? "接入配电终端" : "安装动力模块",
-            Step.Authorization => "登记舰长授权",
+            Step.Authorization => AuthorizationArmed ? "保持授权传输" : "等待中控发起授权",
             Step.Isolation => "接入样品隔离台",
             Step.Launch => "操作发射台",
             _ => markers[index].Label
@@ -231,6 +252,7 @@ public sealed partial class EchoPrototype
             return;
         }
         if (RouteGuest(ControlAction.Interact)) return;
+        if (TryUseHidingLocker()) return;
         if (UsingFieldTerminal) return;
         var target = NearbyEquipment();
         if (!target.HasValue) { Tell("靠近设备后，用准星对准并按 E。", 2); return; }

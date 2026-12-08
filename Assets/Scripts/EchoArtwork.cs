@@ -68,11 +68,9 @@ public sealed partial class EchoPrototype
         foreach (var (seat, yaw) in crewBenchPlacements)
             AddProp("CrewBench", "乘员休息长椅", seat.x, seat.y, 0, yaw, new Vector3(2.55f, 1.24f, .66f), crewBenchMaterial);
         foreach (Rect locker in crewLockerPlacements)
-            AddProp("CrewLocker", "乘员储物柜", locker.center.x, locker.center.y, 0, 180,
-                new Vector3(locker.width, 2.10f, locker.height), crewLockerMaterial);
+            AddHidingLocker(locker, "乘员储物柜", 180);
         foreach (Rect locker in securityLockerPlacements)
-            AddProp("CrewLocker", "货舱安保柜", locker.center.x, locker.center.y, 0, 0,
-                new Vector3(locker.width, 2.10f, locker.height), crewLockerMaterial);
+            AddHidingLocker(locker, "货舱安保柜", 0);
         Vector2 moduleCabinet = Equipment[2] - Vector2.up * .18f;
         AddProp("ModuleCabinet", "动力模块取件柜", moduleCabinet.x, moduleCabinet.y, 0, 180,
             ModuleCabinetDimensions, moduleCabinetMaterial);

@@ -11,11 +11,15 @@ public sealed partial class EchoPrototype
     private const int FieldMaxCharges = 3;
     private const int LogisticsRechargeCost = 1;
     private const int LogisticsCloneCost = 2;
+    private const float CargoSealDuration = 12f, CargoSealRecovery = 10f;
     private static readonly Vector2 LogisticsClonePod = new Vector2(40.1f, 32.3f);
     private static readonly Vector2 LogisticsCharger = new Vector2(48.6f, 33.65f);
     private static readonly Vector2 LogisticsSpawn = new Vector2(40.2f, 30.6f);
     private float clock;
+    private float cargoSealUntil, cargoSealReadyAt;
     private bool SideOpen => doors["C-Side"].Open;
+    private bool AtCargoSideRelease => step >= Step.Cargo && !SideOpen && field.Position.x > 30.4f
+        && Near(field.Position, new Vector2(31.2f, 23), 1.7f);
     private bool LogisticsAvailable => step >= Step.Cargo;
     private bool AtLogisticsClonePod => LogisticsAvailable && Near(field.Position, LogisticsClonePod, 2.08f);
     private bool AtLogisticsCharger => LogisticsAvailable && Near(field.Position, LogisticsCharger, 1.85f);
@@ -31,14 +35,16 @@ public sealed partial class EchoPrototype
         field.HearingStepDistance = control.HearingStepDistance = 0;
         field.FootstepRange = control.FootstepRange = 0;
         field.SprintBlend = control.SprintBlend = 0;
+        ResetStamina(field);
+        ResetStamina(control);
+        ResetHidingLockers();
         ResetEquipment(field);
         ResetEquipment(control);
         fieldTerminalOpen = false;
         SelectHunterForm(cargoHunter, NewRoundHunter());
         ResetHunter(cargoHunter, HunterSpawn, Vector2.left);
         step = Step.Boot;
-        role = energy = patrol = monitor = 0;
-        activePatrol = null;
+        role = energy = monitor = 0;
         powerDrainRemaining = PowerDrainInterval;
         broadcastFeed = 0;
         broadcastRemaining = 0;
@@ -46,7 +52,12 @@ public sealed partial class EchoPrototype
         health = FieldMaxHealth;
         charges = FieldMaxCharges;
         clock = countdown = 0;
+        cargoSealUntil = cargoSealReadyAt = 0;
         modulePickupProgress = moduleRailOffset = moduleRailDrift = moduleNextAdjustment = 0;
+        moduleKeyDirection = 0;
+        pendingRailAdjustments.Clear();
+        moduleNoiseUntil = moduleNoisePendingUntil = nextModuleNoiseCheck = 0;
+        moduleNoisePendingRange = 0;
         moduleRailJammed = false;
         moduleInstalled = false;
         ResetCameraPulse();
@@ -98,7 +109,7 @@ public sealed partial class EchoPrototype
         if (runningWorld) clock += dt;
         guestAxes = Vector2.zero;
         guestRunning = guestConfirm = guestRepair = false;
-        bool fieldConfirm = false, repairHeld = false, modulePickupHeld = false;
+        bool fieldConfirm = false, repairHeld = false, modulePickupHeld = false, authorizationHeld = false;
         field.FootstepRange = control.FootstepRange = 0;
         if (!NeedsLobby && Playing && Application.isFocused)
         {
@@ -127,20 +138,25 @@ public sealed partial class EchoPrototype
                 MoveNetworkActor(Selected, axes, sprint, dt);
                 fieldConfirm = !mapOpen && UsingFieldTerminal && Input.GetKey(KeyCode.E);
                 modulePickupHeld = CanLook && role == 0 && Input.GetKey(KeyCode.E);
+                authorizationHeld = modulePickupHeld && !mapOpen;
             }
         }
         if (runningWorld && !Guest)
         {
+            RecoverStamina(field, dt);
+            RecoverStamina(control, dt);
             if (Host && roomReady)
             {
                 bool freshInput = RemoteInputCurrent;
                 MoveNetworkActor(control, freshInput && !(panel && AtBridge) ? remoteAxes : Vector2.zero, remoteRunning, dt);
                 TickJointApproval(dt, fieldConfirm || roomProbeConfirm, freshInput && remoteConfirm);
                 repairHeld = freshInput && remoteRepair;
+                TickRemoteRailAdjustments();
             }
             TickBridgeGateRepair(dt, repairHeld && !failed);
             Simulate(dt);
             TickModulePickup(dt, modulePickupHeld || roomProbePickup);
+            TickCaptainAuthorization(dt, authorizationHeld || roomProbeAuthorization);
         }
         UpdateWorld(dt);
         FrameCamera(dt);
@@ -155,13 +171,14 @@ public sealed partial class EchoPrototype
     private void MoveNetworkActor(Actor actor, Vector2 axes, bool sprint, float dt)
     {
         Vector2 input = CameraRelativeMove(axes.x, axes.y, actor.Yaw);
-        if (input.sqrMagnitude == 0)
+        if (actor.HidingLocker >= 0 || input.sqrMagnitude == 0)
         {
             actor.SprintBlend = 0;
             PlaceActor(actor, Vector2.zero, dt);
             return;
         }
 
+        sprint &= !actor.Exhausted && actor.Stamina > 0;
         float previousRunBlend = Mathf.SmoothStep(0, 1, actor.SprintBlend);
         actor.SprintBlend = Mathf.MoveTowards(actor.SprintBlend, sprint ? 1f : 0f, dt / (sprint ? SprintRampUp : SprintRampDown));
         float runBlend = Mathf.SmoothStep(0, 1, actor.SprintBlend);
@@ -170,9 +187,30 @@ public sealed partial class EchoPrototype
         actor.Position = Move(previous, input * (speed * dt), PlayerRadius);
         Vector2 travelled = actor.Position - previous;
         float distance = travelled.magnitude;
+        if (sprint && distance > .001f)
+        {
+            actor.Stamina = Mathf.Max(0, actor.Stamina - dt / 4.5f);
+            actor.StaminaRecoveryDelay = .9f;
+            if (actor.Stamina <= 0) actor.Exhausted = true;
+        }
         RecordMovementNoise(actor, distance, sprint);
         AdvanceCrewGait(actor, distance / speed, previousRunBlend, runBlend);
         PlaceActor(actor, travelled.normalized, dt, runBlend);
+    }
+
+    private static void RecoverStamina(Actor actor, float dt)
+    {
+        actor.StaminaRecoveryDelay = Mathf.Max(0, actor.StaminaRecoveryDelay - dt);
+        if (actor.StaminaRecoveryDelay > 0) return;
+        actor.Stamina = Mathf.Min(1, actor.Stamina + dt / 5f);
+        if (actor.Stamina >= .30f) actor.Exhausted = false;
+    }
+
+    private static void ResetStamina(Actor actor)
+    {
+        actor.Stamina = 1;
+        actor.StaminaRecoveryDelay = 0;
+        actor.Exhausted = false;
     }
 
     private void SwitchRole()
@@ -181,7 +219,7 @@ public sealed partial class EchoPrototype
         PlaceActor(Selected, Vector2.zero, 0);
         role = 1 - role;
         cameraPulseAiming = false;
-        monitor = Tactical && BridgeAlarm && incursion != Incursion.Hunt ? 3 : 0;
+        monitor = Tactical && BridgeAlarm ? 3 : 0;
         if (Tactical && step == Step.Cargo) monitor = 2;
         FrameCamera();
         SyncCursor();
@@ -231,10 +269,10 @@ public sealed partial class EchoPrototype
             Tell("中控在舰桥主控台旁按 E 登录。", 2);
             return;
         }
-        if (step >= Step.Cargo && !SideOpen && pos.x > 30.4f && Near(pos, new Vector2(31.2f, 23), 1.7f))
+        if (AtCargoSideRelease)
         {
             doors["C-Side"].Open = true;
-            Tell("侧门机械解锁，货舱现在有备用通道。");
+            Tell("应急侧门已常开。可绕回货舱前区，实验体也能通过。", 5);
             return;
         }
         if (AtLogisticsClonePod)
@@ -273,9 +311,8 @@ public sealed partial class EchoPrototype
                 fieldTerminalOpen = false;
                 step = Step.Authorization;
                 break;
-            case Step.Authorization when Near(pos, markers[4].Position):
-                step = Step.Isolation;
-                Tell("舰长授权已登记。到隔离终端解除逃生舱安全联锁。", 5);
+            case Step.Authorization when AtCaptainPanel:
+                if (!AuthorizationArmed) Tell("请中控按 F 发起授权。");
                 break;
             case Step.Isolation when Near(pos, markers[5].Position):
                 if (labRequested && !fieldTerminalOpen) { fieldTerminalOpen = true; break; }
@@ -313,7 +350,6 @@ public sealed partial class EchoPrototype
         wiring = false;
         fieldTerminalOpen = false;
         step = Step.Cargo;
-        patrol = 0;
         doors["C-Main"].Open = true;
     }
 
@@ -326,12 +362,8 @@ public sealed partial class EchoPrototype
         if (ReadHudShortcut(KeyCode.Alpha4)) HandleConsole(4);
         for (int slot = 1; slot <= 4; slot++)
             if (ReadHudShortcut((KeyCode)((int)KeyCode.Alpha5 + slot), choice: true)) AdjustPuzzle(slot - 1);
-        if (!PuzzleSent && ReadHudShortcut(KeyCode.F, choice: true)) SendConfiguration();
-        if (step == Step.Cargo)
-        {
-            int direction = (Input.GetKey(KeyCode.RightArrow) ? 1 : 0) - (Input.GetKey(KeyCode.LeftArrow) ? 1 : 0);
-            if (direction != 0) AdjustModuleRail(direction);
-        }
+        if ((step == Step.Authorization || !PuzzleSent) && ReadHudShortcut(KeyCode.F, choice: true)) SendConfiguration();
+        if (step == Step.Cargo) ReadModuleRailKeys();
         if (ReadHudShortcut(KeyCode.X)) StartRoomBroadcast(monitor);
     }
 
@@ -395,14 +427,23 @@ public sealed partial class EchoPrototype
     {
         Door door = doors["C-Main"];
         if (step < Step.Cargo) { Tell("先完成货舱接线。"); return; }
-        if (!door.Open) { door.Open = true; Tell("主隔离门重新开启。"); return; }
-        if (DoorContains(door, field.Position, PlayerRadius) || DoorContains(door, control.Position, PlayerRadius)
-            || HunterInDoor(door))
+        if (!door.Open) { ReleaseCargoSeal(false); return; }
+        if (clock < cargoSealReadyAt) { Tell($"主隔离门复位中 · {Mathf.CeilToInt(cargoSealReadyAt - clock)} 秒后可关。"); return; }
+        if (DoorwayOccupied(door))
         { Tell("门洞被占用，隔离门无法关闭。"); return; }
         if (energy == 0) { Tell("隔离门需要 1 格蓄电。"); return; }
         energy--;
         door.Open = false;
-        Tell("货舱主隔离门已锁定。按 2 可重新开启。");
+        cargoSealUntil = clock + CargoSealDuration;
+        Tell($"主隔离门封锁 {CargoSealDuration:0} 秒 · 倒计时结束后自动开启。");
+    }
+
+    private void ReleaseCargoSeal(bool expired)
+    {
+        doors["C-Main"].Open = true;
+        cargoSealUntil = 0;
+        cargoSealReadyAt = clock + CargoSealRecovery;
+        Tell(expired ? "主隔离门封锁到时，正在自动开启！" : "主隔离门正在开启。");
     }
 
     private void TickModulePickup(float dt, bool held)
@@ -430,9 +471,12 @@ public sealed partial class EchoPrototype
         SetModuleRailOffset(moduleRailOffset + moduleRailDrift * dt);
         if (moduleRailJammed) return;
         float nextStop = (stops + 1) * ModuleSlideLegTime;
+        float previousTravel = modulePickupProgress;
         modulePickupProgress = Mathf.Min(nextStop, modulePickupProgress + dt);
+        if (modulePickupProgress > previousTravel) SignalModuleNoise(modulePickupProgress >= ModuleSlideTime);
         if (modulePickupProgress < nextStop) return;
         moduleRailOffset = moduleRailDrift = 0;
+        pendingRailAdjustments.Clear();
         if (nextStop < ModuleSlideTime)
         {
             RecordPuzzleResult(true, $"止退点 {stops + 1}/{ModuleStopCount} 已固定 · 继续抽拉");
@@ -444,9 +488,38 @@ public sealed partial class EchoPrototype
 
     private void AdjustModuleRail(int direction)
     {
-        if (!Tactical || step != Step.Cargo || !FieldAtModule || clock < moduleNextAdjustment) return;
-        moduleNextAdjustment = clock + ModuleRailRepeat;
+        if (!Tactical || step != Step.Cargo) return;
         if (RouteGuest(ControlAction.Rail, direction < 0 ? 0 : 1)) return;
+        if (CanCorrectModuleRail && clock >= moduleNextAdjustment) ApplyModuleRailAdjustment(direction);
+    }
+
+    private bool CanCorrectModuleRail => panel && AtBridge && step == Step.Cargo && FieldAtModule;
+    private int moduleKeyDirection;
+    private float nextModuleKeyRepeat;
+
+    private void ReadModuleRailKeys()
+    {
+        int direction = (Input.GetKey(KeyCode.RightArrow) ? 1 : 0) - (Input.GetKey(KeyCode.LeftArrow) ? 1 : 0);
+        float now = Time.unscaledTime;
+        if (direction != 0 && (direction != moduleKeyDirection || now >= nextModuleKeyRepeat))
+        {
+            AdjustModuleRail(direction);
+            nextModuleKeyRepeat = now + .12f;
+        }
+        moduleKeyDirection = direction;
+    }
+
+    private void TickRemoteRailAdjustments()
+    {
+        if (!CanCorrectModuleRail) { pendingRailAdjustments.Clear(); return; }
+        if (clock >= moduleNextAdjustment && pendingRailAdjustments.Count > 0)
+            ApplyModuleRailAdjustment(pendingRailAdjustments.Dequeue());
+    }
+
+    private void ApplyModuleRailAdjustment(int direction)
+    {
+        if (moduleRailOffset * direction >= 0) return;
+        moduleNextAdjustment = clock + ModuleRailRepeat;
         float nextOffset = moduleRailOffset + direction * ModuleRailTap;
         SetModuleRailOffset(moduleRailOffset * nextOffset < 0 ? 0 : nextOffset);
     }
@@ -473,6 +546,7 @@ public sealed partial class EchoPrototype
     private void Simulate(float dt)
     {
         TickShipPower(dt);
+        if (cargoSealUntil > 0 && clock >= cargoSealUntil) ReleaseCargoSeal(true);
         if (step == Step.Launch && (countdown -= dt) <= 0)
         {
             countdown = 0;
@@ -498,11 +572,6 @@ public sealed partial class EchoPrototype
 
     private void FinishRepel(Actor actor)
     {
-        if (incursion == Incursion.Hunt)
-        {
-            EndIntrusion("实验体被击退，正在撤离舰桥。");
-            return;
-        }
         Vector2 direction = (cargoHunter.Position - actor.Position).normalized;
         for (int i = 0; i < 8; i++) MoveHunterStep(cargoHunter, direction * .15f);
         Tell("实验体被击退。趁僵直脱离视线。");
@@ -510,41 +579,65 @@ public sealed partial class EchoPrototype
 
     private void MoveCreature(float dt)
     {
-        if (EngageHunter(cargoHunter, dt, 4.35f, 1.8f)) return;
-        Vector2[] route = step < Step.Cargo ? openingPatrol : step == Step.Cargo ? patrolPoints : latePatrol;
-        if (step >= Step.Power && !NavigationDoorOpen(doors["C-Main"]) && !NavigationDoorOpen(doors["C-Side"]))
-            route = cargoHunter.Position.x < CargoDividerX ? patrolPoints : rearCargoPatrol;
-        if (activePatrol != route)
+        Hunter hunter = cargoHunter;
+        if (EngageHunter(hunter, dt, 4.35f, 1.8f))
         {
-            activePatrol = route;
-            patrol = 0;
-            for (int i = 1; i < route.Length; i++)
-                if ((route[i] - cargoHunter.Position).sqrMagnitude < (route[patrol] - cargoHunter.Position).sqrMagnitude) patrol = i;
-            patrolClosest = float.PositiveInfinity;
-            patrolStall = 0;
-            cargoHunter.Repath = 0;
-            cargoHunter.Recovering = false;
+            hunter.WanderUntil = 0;
+            return;
         }
 
-        Vector2 destination = HunterPatrolDestination(cargoHunter, route, patrol);
-        float distance = Vector2.Distance(cargoHunter.Position, destination);
-        if (distance < patrolClosest - .15f)
+        if (hunter.WanderUntil <= 0)
         {
-            patrolClosest = distance;
-            patrolStall = 0;
+            hunter.WanderRest -= dt;
+            if (hunter.WanderRest > 0) return;
+            if (!PickWanderGoal(hunter))
+            {
+                hunter.WanderRest = .5f;
+                return;
+            }
         }
-        else patrolStall += dt;
 
-        int nextPatrol = (patrol + 1) % route.Length;
-        if (distance < .35f || patrolStall >= 4.5f || CanLeadHunterPatrolTurn(cargoHunter, destination, route[nextPatrol]))
+        float remaining = Vector2.Distance(hunter.Position, hunter.WanderGoal);
+        if (!Near(hunter.Position, hunter.WanderProgressAt, .25f))
         {
-            patrol = nextPatrol;
-            patrolClosest = float.PositiveInfinity;
-            patrolStall = 0;
-            cargoHunter.Repath = 0;
-            destination = HunterPatrolDestination(cargoHunter, route, patrol);
+            hunter.WanderProgressAt = hunter.Position;
+            hunter.WanderStall = 0;
         }
-        DriveHunter(cargoHunter, destination, step >= Step.Power ? 2.45f : 2f, dt);
+        else hunter.WanderStall += dt;
+
+        hunter.WanderUntil -= dt;
+        if (remaining <= .42f || hunter.WanderStall > 4f || hunter.WanderUntil <= 0)
+        {
+            hunter.WanderUntil = 0;
+            hunter.WanderRest = UnityEngine.Random.Range(.4f, 1.6f);
+            return;
+        }
+        DriveHunter(hunter, hunter.WanderGoal, 2.05f, dt);
+    }
+
+    private bool PickWanderGoal(Hunter hunter)
+    {
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            Vector2 offset = UnityEngine.Random.insideUnitCircle;
+            float range = UnityEngine.Random.Range(3.2f, attempt < 3 ? 15f : 8f);
+            Vector2 point = Vector2Int.RoundToInt((hunter.Position + offset.normalized * range) * HunterGridScale);
+            point /= HunterGridScale;
+            if (Near(point, hunter.WanderGoal, 2f) || !CanStand(point, HunterNavRadius)) continue;
+            var result = FindPath(hunter.Position, point, HunterRadius, 6500, hunter.Facing);
+            if (!result.HasEntry) continue;
+            Vector2 reached = hunter.Position;
+            foreach (Vector2 waypoint in result.Points) reached = waypoint;
+            if (!Near(reached, point, .40f)) continue;
+            hunter.WanderGoal = reached;
+            hunter.WanderUntil = 28f;
+            hunter.WanderStall = 0;
+            hunter.WanderProgressAt = hunter.Position;
+            hunter.Repath = 0;
+            hunter.Recovering = false;
+            return true;
+        }
+        return false;
     }
 
     private void DamageActor(Actor victim)
@@ -566,6 +659,7 @@ public sealed partial class EchoPrototype
             field.MotionPhase = StartingGaitPhase;
             field.HearingStepDistance = field.FootstepRange = field.SprintBlend = 0;
             fieldTerminalOpen = false;
+            ResetStamina(field);
             health = FieldMaxHealth;
             PlaceActor(field, Vector2.zero, 0);
             if (cargoHunter.Target == field) ClearHunterPursuit();
@@ -581,6 +675,7 @@ public sealed partial class EchoPrototype
 
     private void UpdateWorld(float dt)
     {
+        UpdateHidingLockers(dt);
         gateImpactMotion = Mathf.Max(0, gateImpactMotion - dt);
         foreach (var pair in doors)
         {
@@ -622,8 +717,6 @@ public sealed partial class EchoPrototype
         && p.y > bounds.yMin - extra && p.y < bounds.yMax + extra;
 
     private static bool DoorContains(Door door, Vector2 point, float margin) => Inside(door.Opening, point, margin);
-
-    private bool HunterInDoor(Door door) => DoorContains(door, cargoHunter.Position, HunterRadius);
 
     private Vector2 Move(Vector2 point, Vector2 delta, float radius)
     {

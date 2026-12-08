@@ -11,6 +11,10 @@ public sealed partial class EchoPrototype
     private const float JointHoldTime = .75f;
     private bool jointField, jointControl, jointValidation;
     private float jointProgress;
+    private const float AuthorizationWindow = 12f, AuthorizationHoldTime = 3f;
+    private float authorizationUntil, authorizationProgress;
+    private bool AuthorizationArmed => clock < authorizationUntil;
+    private bool AtCaptainPanel => field.HidingLocker < 0 && Near(field.Position, markers[4].Position, 1.65f);
     private int cableErrors, cableIssueMask, powerMask, powerIssueMask, labActive, labLeak, labCursor, labIssueMask;
     private Step puzzleResultStep;
     private bool puzzlePassed;
@@ -21,19 +25,14 @@ public sealed partial class EchoPrototype
     private readonly int[] labEcho = new int[ChannelCount];
     private readonly int[] labPressure = new int[ChannelCount];
 
-    private enum Incursion { Quiet, Alert, AtHatch, Corridor, Hunt, Receding }
+    private enum Incursion { Quiet, AtHatch }
     private Incursion incursion;
-    private AudioSource alarmSpeaker;
-    private AudioClip warningPulse, breachPulse;
-    private float breachTimer, intrusionPursuit, pendingWarning;
-    private int corridorIndex, controlHp, controlStunCharges;
+    private int controlHp, controlStunCharges;
     private static readonly Vector2 staging = new Vector2(21.1f, 18.1f);
     // The bench on the rest-area side narrows the approach to the left of the gate center.
     private static readonly Vector2 hatchApproach = new Vector2(8.75f, 14.35f);
     private static readonly Vector2 hatchInterior = new Vector2(8.75f, 11.50f);
-    private static readonly Vector2 bridgeEntry = new Vector2(9, 7.95f);
-    private readonly Vector2[] bridgeRoute = { staging, new Vector2(16, 18.1f), new Vector2(8.55f, 18.1f), hatchApproach, bridgeEntry };
-    private bool BridgeAlarm => incursion != Incursion.Quiet && incursion != Incursion.Receding;
+    private bool BridgeAlarm => incursion == Incursion.AtHatch;
 
     private void ResetCoordination()
     {
@@ -43,11 +42,11 @@ public sealed partial class EchoPrototype
         wiringSent = powerRequested = powerSent = labRequested = labSent = false;
         jointField = jointControl = jointValidation = false;
         jointProgress = 0;
+        authorizationUntil = authorizationProgress = 0;
         puzzleResultUntil = 0;
-        cableErrors = cableIssueMask = powerMask = powerIssueMask = labIssueMask = corridorIndex = labCursor = 0;
+        cableErrors = cableIssueMask = powerMask = powerIssueMask = labIssueMask = labCursor = 0;
         labEntries[0] = labEntries[1] = -1;
         incursion = Incursion.Quiet;
-        breachTimer = intrusionPursuit = pendingWarning = 0;
         controlHp = 3;
         controlStunCharges = 2;
     }
@@ -132,6 +131,15 @@ public sealed partial class EchoPrototype
     {
         if (RouteGuest(ControlAction.Upload)) return;
         if (!Tactical || !(Practice || Host && roomReady || automatedReview)) return;
+        if (step == Step.Authorization)
+        {
+            if (!AtCaptainPanel) { Tell("等待外勤抵达舰长授权终端。"); return; }
+            if (AuthorizationArmed) return;
+            authorizationUntil = clock + AuthorizationWindow;
+            EmitFault(FaultSite.FieldTerminal, markers[4].Position);
+            Tell("授权窗口已打开。外勤长按 E 传输 · 终端已发出握手声。", 4);
+            return;
+        }
         if (wiring)
         {
             if (cableOutputs.Any(p => p == 0)) { Tell("四条线都需要设置端口。", 3); return; }
@@ -151,6 +159,21 @@ public sealed partial class EchoPrototype
         else return;
         jointProgress = 0;
         toneTime = 0;
+    }
+
+    private void TickCaptainAuthorization(float dt, bool held)
+    {
+        if (step != Step.Authorization) return;
+        if (!AuthorizationArmed || !held || role != 0 || !AtCaptainPanel || !FacingEquipment(Equipment[4], 1.05f))
+        {
+            authorizationProgress = 0;
+            return;
+        }
+        authorizationProgress += dt;
+        if (authorizationProgress < AuthorizationHoldTime) return;
+        authorizationUntil = authorizationProgress = 0;
+        RecordPuzzleResult(true, "双端授权完成 · 现在可操作样品隔离台");
+        step = Step.Isolation;
     }
 
     private void TickJointApproval(float dt, bool fieldHeld, bool controlHeld)
@@ -186,7 +209,6 @@ public sealed partial class EchoPrototype
         if (!powerRequested)
         {
             powerRequested = true;
-            BeginIntrusion(15);
             toneTime = 0;
             return false;
         }
@@ -209,7 +231,6 @@ public sealed partial class EchoPrototype
         if (!labRequested)
         {
             labRequested = true;
-            BeginIntrusion(12);
             toneTime = 0;
             return false;
         }
@@ -226,17 +247,6 @@ public sealed partial class EchoPrototype
         return false;
     }
 
-    private void BeginIntrusion(float warningSeconds)
-    {
-        if (step >= Step.Launch) return;
-        if (incursion != Incursion.Quiet || broadcastFeed != 0) { pendingWarning = warningSeconds; return; }
-        incursion = Incursion.Alert;
-        corridorIndex = 0;
-        breachTimer = warningSeconds;
-        intrusionPursuit = 0;
-        alarmSpeaker.PlayOneShot(warningPulse);
-    }
-
     private void ToggleBridgeGate()
     {
         if (RouteGuest(ControlAction.Gate)) return;
@@ -249,7 +259,7 @@ public sealed partial class EchoPrototype
             Tell("舰桥防御闸已打开。");
             return;
         }
-        if (BridgeGateOccupied(gate))
+        if (DoorwayOccupied(gate))
         { Tell("防御闸门洞被占用。"); return; }
         if (energy < 1) { Tell("防御闸需要 1 格蓄电。"); return; }
         energy--;
@@ -257,122 +267,39 @@ public sealed partial class EchoPrototype
         Tell("舰桥防御闸已锁定。按 Z 可重新开启。", 4);
     }
 
-    private void EndIntrusion(string message)
-    {
-        incursion = Incursion.Receding;
-        faultSearchRemaining = 0;
-        ClearHunterPursuit();
-        Tell(message, 4);
-    }
-
     private void ClearHunterPursuit()
     {
         cargoHunter.Target = cargoHunter.SwingTarget = null;
         cargoHunter.AttackAge = AttackDuration;
-        cargoHunter.Memory = cargoHunter.Repath = cargoHunter.BlockedTime = 0;
-        cargoHunter.BackingUp = cargoHunter.Recovering = false;
-        cargoHunter.Path.Clear();
+        cargoHunter.Memory = 0;
+        ResetHunterRoute(cargoHunter);
     }
 
     private void SimulateIntrusion(float dt)
     {
         if (dt <= 0) return;
-        Door gate = doors[BridgeGate];
         cargoHunter.Speed = 0;
+        TryHearModuleNoise();
         if (broadcastFeed != 0) { SimulateRoomBroadcast(dt); return; }
-        if (incursion == Incursion.AtHatch && gate.Open)
+        if (incursion == Incursion.AtHatch && doors[BridgeGate].Open)
         {
             ClearHunterPursuit();
-            incursion = Incursion.Corridor;
-            alarmSpeaker.PlayOneShot(breachPulse);
-            Tell(BridgeGateBroken ? "防御闸被撞开！实验体正在进入舰桥。" : "防御闸已开启。实验体正向舰桥推进。", 4);
+            incursion = Incursion.Quiet;
         }
         if (InvestigateFault(dt)) return;
-        switch (incursion)
-        {
-            case Incursion.Quiet:
-                MoveCreature(dt);
-                return;
-            case Incursion.Receding:
-                if (cargoHunter.Stun > 0) { cargoHunter.Stun = Mathf.Max(0, cargoHunter.Stun - dt); return; }
-                DriveHunter(cargoHunter, staging, 3.8f, dt);
-                if (Near(cargoHunter.Position, staging, .25f))
-                {
-                    incursion = Incursion.Quiet;
-                    activePatrol = null;
-                    if (pendingWarning > 0)
-                    {
-                        float warning = pendingWarning;
-                        pendingWarning = 0;
-                        BeginIntrusion(warning);
-                    }
-                }
-                return;
-            case Incursion.Alert:
-                if ((breachTimer -= dt) > 0) { MoveCreature(dt); return; }
-                ClearHunterPursuit();
-                incursion = Incursion.Corridor;
-                alarmSpeaker.PlayOneShot(breachPulse);
-                return;
-            case Incursion.AtHatch:
-                AssaultBridgeHatch(dt);
-                return;
-            case Incursion.Corridor:
-                if (cargoHunter.Stun > 0) { cargoHunter.Stun = Mathf.Max(0, cargoHunter.Stun - dt); return; }
-                if (corridorIndex == bridgeRoute.Length - 1)
-                {
-                    if (!gate.Open && Near(cargoHunter.Position, hatchApproach, .32f))
-                    {
-                        EnterHatchAssault();
-                        return;
-                    }
-                    if (cargoHunter.Position.y <= hatchInterior.y + .07f && OnBridgeSide(cargoHunter.Position)
-                        && (HunterSees(cargoHunter, control) || HunterSees(cargoHunter, field)))
-                    {
-                        EnterBridgeHunt();
-                        EngageHunter(cargoHunter, dt, 3.65f, 2.65f, prioritizeOperator: true);
-                        return;
-                    }
-                }
-                Vector2 corridorGoal = corridorIndex == bridgeRoute.Length - 1 && !gate.Open && !OnBridgeSide(cargoHunter.Position)
-                    ? hatchApproach : bridgeRoute[corridorIndex];
-                DriveHunter(cargoHunter, corridorGoal, 3.1f, dt);
-                if (Near(cargoHunter.Position, bridgeRoute[corridorIndex], .18f))
-                {
-                    cargoHunter.Repath = 0;
-                    if (++corridorIndex == bridgeRoute.Length) EnterBridgeHunt();
-                }
-                return;
-        }
-
-        intrusionPursuit += dt;
-        if (!EngageHunter(cargoHunter, dt, 3.65f, 2.65f, prioritizeOperator: true))
-            TurnHunter(cargoHunter, new Vector2(-cargoHunter.Facing.y, cargoHunter.Facing.x), dt * .22f);
-        if (intrusionPursuit >= 35)
-            EndIntrusion("实验体正在撤离舰桥。");
+        if (incursion == Incursion.AtHatch) AssaultBridgeHatch(dt);
+        else if (!InvestigateModuleNoise(dt)) MoveCreature(dt);
     }
 
     private void EnterHatchAssault()
     {
         incursion = Incursion.AtHatch;
-        corridorIndex = bridgeRoute.Length - 1;
         gateStrikeCooldown = .9f;
         cargoHunter.AttackAge = AttackDuration;
     }
 
-    private void EnterBridgeHunt()
-    {
-        incursion = Incursion.Hunt;
-        intrusionPursuit = 0;
-    }
-
     private void BuildIntrusionAudio()
     {
-        alarmSpeaker = gameObject.AddComponent<AudioSource>();
-        alarmSpeaker.playOnAwake = false;
-        alarmSpeaker.volume = .30f;
-        warningPulse = AlarmClip("舰桥预警", 440f, .17f);
-        breachPulse = AlarmClip("舰桥遇袭", 260f, .23f);
         var speaker = new GameObject("舱室广播扬声器");
         speaker.transform.SetParent(transform, false);
         roomBroadcastSpeaker = MakeSoundSource(speaker, 26);

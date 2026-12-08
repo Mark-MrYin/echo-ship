@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -11,7 +12,7 @@ public sealed partial class EchoPrototype
     private enum RoomMode { Lobby, Practice, Host, Guest }
     private enum ControlAction : byte { Interact, Repel, Console, Adjust, Cable, Lab, Upload, Gate, Broadcast, LeaveDevice, Rail, CameraPulse }
     private const int RoomPort = 8788;
-    private const int RoomProtocol = 0x4543484b;
+    private const int RoomProtocol = 0x4543484f;
     private const float SyncInterval = .033f;
     private const float InputTimeout = .25f;
     private RoomMode roomMode;
@@ -24,6 +25,7 @@ public sealed partial class EchoPrototype
     private bool roomReady, remoteRunning, remoteConfirm, remoteRepair, automatedReview;
     private Vector2 remoteAxes, guestAxes;
     private bool guestRunning, guestConfirm, guestRepair;
+    private readonly Queue<int> pendingRailAdjustments = new Queue<int>();
     private bool Guest => roomMode == RoomMode.Guest;
     private bool Host => roomMode == RoomMode.Host;
     private bool Practice => roomMode == RoomMode.Practice;
@@ -92,6 +94,7 @@ public sealed partial class EchoPrototype
         jointField = jointControl = false;
         jointProgress = 0;
         gateRepairProgress = 0;
+        pendingRailAdjustments.Clear();
         nextPacket = 0;
     }
 
@@ -223,7 +226,9 @@ public sealed partial class EchoPrototype
                 case ControlAction.Upload: SendConfiguration(); break;
                 case ControlAction.Gate: ToggleBridgeGate(); break;
                 case ControlAction.Broadcast: StartRoomBroadcast(a); break;
-                case ControlAction.Rail when a <= 1: AdjustModuleRail(a == 0 ? -1 : 1); break;
+                case ControlAction.Rail when a <= 1 && CanCorrectModuleRail && pendingRailAdjustments.Count < 6:
+                    pendingRailAdjustments.Enqueue(a == 0 ? -1 : 1);
+                    break;
                 case ControlAction.CameraPulse: FireCameraPulse(new Vector2(a / 5f, b / 5f)); break;
             }
         }
@@ -243,7 +248,7 @@ public sealed partial class EchoPrototype
         foreach (int value in new[] { energy, health, charges, controlHp, controlStunCharges, cableIssueMask,
                      powerMask, powerIssueMask, labCursor, labIssueMask }) writer.Write(value);
         foreach (float value in new[] { cameraPulseReadyAt, cameraPulseFlashUntil, countdown, generatorStart, generatorLockedUntil,
-                     breachTimer, jointProgress }) writer.Write(value);
+                     jointProgress }) writer.Write(value);
         foreach (bool value in new[] { panel, wiring, wiringSent, powerRequested, powerSent, labRequested, labSent,
                      failed, jointField, jointControl, moduleInstalled }) writer.Write(value);
         writer.Write((byte)incursion);
@@ -259,6 +264,7 @@ public sealed partial class EchoPrototype
         WriteNetworkActor(writer, field);
         WriteNetworkActor(writer, control);
         foreach (Door door in doors.Values) { writer.Write(door.Open); writer.Write(door.Progress); }
+        foreach (HidingLocker locker in hidingLockers) writer.Write(locker.Open);
         WriteNetworkHunter(writer, cargoHunter);
         writer.Write(field.FootstepNumber);
         writer.Write(field.FootstepRunWeight);
@@ -290,11 +296,16 @@ public sealed partial class EchoPrototype
         WriteVector(writer, cameraPulseTarget);
         writer.Write(cameraPulseNumber);
         writer.Write(cameraPulseHit);
+        writer.Write(cargoSealUntil);
+        writer.Write(cargoSealReadyAt);
+        writer.Write(authorizationUntil);
+        writer.Write(authorizationProgress);
+        writer.Write(moduleNoisePendingUntil);
+        writer.Write(moduleNoiseUntil);
     }
 
     private void ApplyRoomSnapshot(BinaryReader reader)
     {
-        Incursion previous = incursion;
         step = (Step)reader.ReadByte();
         clock = roomSnapshotClock = reader.ReadSingle();
         toneTime = reader.ReadSingle();
@@ -304,7 +315,7 @@ public sealed partial class EchoPrototype
         powerMask = reader.ReadInt32(); powerIssueMask = reader.ReadInt32(); labCursor = reader.ReadInt32(); labIssueMask = reader.ReadInt32();
         cameraPulseReadyAt = reader.ReadSingle(); cameraPulseFlashUntil = reader.ReadSingle(); countdown = reader.ReadSingle();
         generatorStart = reader.ReadSingle(); generatorLockedUntil = reader.ReadSingle();
-        breachTimer = reader.ReadSingle(); jointProgress = reader.ReadSingle();
+        jointProgress = reader.ReadSingle();
         panel = reader.ReadBoolean(); wiring = reader.ReadBoolean(); wiringSent = reader.ReadBoolean();
         if (!panel) { monitor = 0; cameraPulseAiming = false; }
         powerRequested = reader.ReadBoolean(); powerSent = reader.ReadBoolean(); labRequested = reader.ReadBoolean(); labSent = reader.ReadBoolean();
@@ -322,6 +333,7 @@ public sealed partial class EchoPrototype
         ReadNetworkActor(reader, field);
         ReadNetworkActor(reader, control);
         foreach (Door door in doors.Values) { door.Open = reader.ReadBoolean(); door.Progress = reader.ReadSingle(); }
+        foreach (HidingLocker locker in hidingLockers) locker.Open = reader.ReadBoolean();
         ReadNetworkHunter(reader, cargoHunter);
         field.FootstepNumber = reader.ReadByte();
         field.FootstepRunWeight = reader.ReadByte();
@@ -353,8 +365,12 @@ public sealed partial class EchoPrototype
         cameraPulseTarget = ReadVector(reader);
         cameraPulseNumber = reader.ReadByte();
         cameraPulseHit = reader.ReadBoolean();
-        if (previous != incursion && incursion == Incursion.Alert) alarmSpeaker.PlayOneShot(warningPulse);
-        if (previous != incursion && (incursion == Incursion.AtHatch || incursion == Incursion.Corridor)) alarmSpeaker.PlayOneShot(breachPulse);
+        cargoSealUntil = reader.ReadSingle();
+        cargoSealReadyAt = reader.ReadSingle();
+        authorizationUntil = reader.ReadSingle();
+        authorizationProgress = reader.ReadSingle();
+        moduleNoisePendingUntil = reader.ReadSingle();
+        moduleNoiseUntil = reader.ReadSingle();
     }
 
     private static void WriteNetworkActor(BinaryWriter writer, Actor actor)
@@ -362,6 +378,7 @@ public sealed partial class EchoPrototype
         WriteVector(writer, actor.Position); writer.Write(actor.Yaw); writer.Write(actor.Pitch); writer.Write(actor.MotionPhase);
         writer.Write(actor.MotionBlend); writer.Write(actor.BodyYaw); writer.Write(actor.RunBlend);
         writer.Write(actor.Gear.Number); writer.Write((byte)actor.Gear.Move);
+        writer.Write(actor.Stamina); writer.Write(actor.Exhausted); writer.Write(actor.HidingLocker);
     }
 
     private void ReadNetworkActor(BinaryReader reader, Actor actor)
@@ -375,6 +392,10 @@ public sealed partial class EchoPrototype
         actor.RunBlend = reader.ReadSingle();
         byte gearNumber = reader.ReadByte();
         var gearMove = (GearMove)reader.ReadByte();
+        actor.Stamina = reader.ReadSingle(); actor.Exhausted = reader.ReadBoolean();
+        int locker = reader.ReadInt32();
+        if (actor.HidingLocker != locker) actor.LockerLook = Vector2.zero;
+        actor.HidingLocker = locker;
         if (gearNumber != actor.Gear.Number)
         {
             actor.Gear.Number = gearNumber;
@@ -389,6 +410,7 @@ public sealed partial class EchoPrototype
         writer.Write((byte)hunter.Form);
         WriteVector(writer, hunter.Position); WriteVector(writer, hunter.Facing);
         writer.Write(hunter.Speed); writer.Write(hunter.Stun); writer.Write(hunter.AttackAge);
+        writer.Write(hunter.BackingUp);
         writer.Write((byte)(hunter.Target == field ? 1 : hunter.Target == control ? 2 : 0));
     }
 
@@ -397,10 +419,9 @@ public sealed partial class EchoPrototype
         var form = (HunterForm)reader.ReadByte();
         if (form != HunterForm.Faceless && form != HunterForm.Quadruped) throw new IOException("Invalid hunter form.");
         SelectHunterForm(hunter, form);
-        Vector2 previousPosition = hunter.Position;
         hunter.Position = ReadVector(reader); hunter.Facing = ReadVector(reader);
         hunter.Speed = reader.ReadSingle(); hunter.Stun = reader.ReadSingle(); hunter.AttackAge = reader.ReadSingle();
-        hunter.BackingUp = hunter.Speed > .05f && Vector2.Dot(hunter.Position - previousPosition, hunter.Facing) < -.005f;
+        hunter.BackingUp = reader.ReadBoolean();
         hunter.Target = reader.ReadByte() switch { 1 => field, 2 => control, _ => null };
         if (hunter.Facing.sqrMagnitude > .001f) hunter.Root.rotation = Quaternion.LookRotation(World(hunter.Facing));
     }

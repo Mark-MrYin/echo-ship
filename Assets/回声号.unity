@@ -175,6 +175,12 @@ MonoBehaviour:
   - {fileID: 2100000, guid: 2433a0d1b8bb5544db6eda0ce45eaa42, type: 2}
   - {fileID: 2100000, guid: 851d61513668a894894f93e2816b36ab, type: 2}
   - {fileID: 2100000, guid: b5e9c8c95f50c7b48b97eb6cdabf4fca, type: 2}
+  hidingLockerShell: {fileID: 4900000, guid: 6ecd470c89e968446b61d96742ebaaa3, type: 3}
+  hidingLockerFrame: {fileID: 4900000, guid: 45ea65ef4ed597347a0d9796889e0f87, type: 3}
+  hidingLockerFace: {fileID: 4900000, guid: 05d6ecd74e6d2e442a13dd41243f1810, type: 3}
+  hidingLockerDoor: {fileID: 4900000, guid: d0fe3bad7d793ca46a8ea346ee33a791, type: 3}
+  hidingLockerRightFace: {fileID: 4900000, guid: 1879e354031095046b1bbf6ea994f4d7, type: 3}
+  hidingLockerRightDoor: {fileID: 4900000, guid: 10806cf2ba2ac1c4fb89d2e81b2ed473, type: 3}
   shipGeometry: {fileID: 4900000, guid: 3d49332d73de4c34797ecb6fc7263d31, type: 3}
   artworkModels:
   - {fileID: 4900000, guid: 4d28ae89f27b1ab448b280362c05d4f4, type: 3}

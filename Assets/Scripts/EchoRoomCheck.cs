@@ -4,7 +4,7 @@ using UnityEngine;
 
 public sealed partial class EchoPrototype
 {
-    private bool roomProbe, roomProbeConfirm, roomProbeRepair, roomProbePickup;
+    private bool roomProbe, roomProbeConfirm, roomProbeRepair, roomProbePickup, roomProbeAuthorization;
     private Vector2 roomProbeAxes;
     private const int RoomProbePort = 18788;
 
@@ -89,6 +89,13 @@ public sealed partial class EchoPrototype
         yield return UntilRoom(() => cameraPulseNumber == 1);
         if (!RoomCheck(cameraPulseNumber == 1 && cameraPulseHit && energy == 0 && CameraPulseStunRemaining > 0 && tone.Contains("眩晕"),
             "the host validates the operator pulse, spends energy and stuns the hunter")) yield break;
+        yield return new WaitForSecondsRealtime(.3f);
+        // Keep the nearby hunter still until the live rail pull is detected, then isolate the rail controls from combat.
+        StunHunter(cargoHunter, 35f);
+        yield return UntilRoom(() => broadcastFeed == 0 && moduleNoiseUntil > clock);
+        if (!RoomCheck(moduleNoiseUntil > clock, "the host detects rail noise during the shared extraction")) yield break;
+        ResetHunter(cargoHunter, HunterSpawn, Vector2.left);
+        StunHunter(cargoHunter, 45f);
         yield return UntilRoom(() => step == Step.Power, 30);
         roomProbePickup = false;
         if (!RoomCheck(step == Step.Power && ModuleStopsPassed == ModuleStopCount,
@@ -111,7 +118,13 @@ public sealed partial class EchoPrototype
         roomProbeConfirm = false;
         yield return new WaitForSecondsRealtime(.2f);
         field.Position = markers[4].Position;
-        Interact();
+        AimPreview(field, Equipment[4], 1.05f);
+        yield return UntilRoom(() => AuthorizationArmed);
+        if (!RoomCheck(AuthorizationArmed && faultPosition == markers[4].Position, "the operator authorizes the field terminal over the room connection")) yield break;
+        roomProbeAuthorization = true;
+        yield return UntilRoom(() => step == Step.Isolation);
+        roomProbeAuthorization = false;
+        if (!RoomCheck(step == Step.Isolation, "the host completes the field transfer before allowing sample isolation")) yield break;
         field.Position = markers[5].Position;
         labActive = 0;
         labLeak = 5;
@@ -254,6 +267,7 @@ public sealed partial class EchoPrototype
         HandleConsole(3);
         yield return UntilRoom(() => FieldAtModule);
         if (!RoomCheck(FieldAtModule, "the operator sees that the field crew has reached the cabinet")) yield break;
+        bool testedBurst = false;
         for (int leg = 0; leg <= ModuleStopCount; leg++)
         {
             float target = (leg + 1) * ModuleSlideLegTime;
@@ -266,10 +280,21 @@ public sealed partial class EchoPrototype
                 float offset = moduleRailOffset;
                 if (!RoomCheck(Mathf.Abs(offset) >= ModuleRailJamLimit,
                     $"the operator receives the signed rail offset ({offset:+0.000;-0.000}) for the live diagram")) yield break;
-                for (int click = 0; click < 6 && moduleRailJammed; click++)
+                int direction = offset < 0 ? 1 : -1;
+                if (!testedBurst)
                 {
-                    AdjustModuleRail(offset < 0 ? 1 : -1);
-                    yield return new WaitForSecondsRealtime(.16f);
+                    for (int click = 0; click < 4; click++) AdjustModuleRail(direction);
+                    yield return UntilRoom(() => !moduleRailJammed, 2);
+                    if (!RoomCheck(!moduleRailJammed, "four rapid guest taps are applied without dropping corrections")) yield break;
+                    testedBurst = true;
+                }
+                else
+                {
+                    for (int click = 0; click < 6 && moduleRailJammed; click++)
+                    {
+                        AdjustModuleRail(direction);
+                        yield return new WaitForSecondsRealtime(.16f);
+                    }
                 }
                 if (!RoomCheck(!moduleRailJammed && Mathf.Abs(moduleRailOffset) <= ModuleRailCentered + .15f,
                     "fine operator adjustments bring the rail back into the center zone")) yield break;
@@ -293,6 +318,10 @@ public sealed partial class EchoPrototype
             && clock < puzzleResultUntil, "both clients see power restored and the pass result after input resumes")) yield break;
 
         roomProbeConfirm = false;
+        yield return UntilRoom(() => AtCaptainPanel);
+        SendConfiguration();
+        yield return UntilRoom(() => AuthorizationArmed && authorizationProgress > 0);
+        if (!RoomCheck(AuthorizationArmed && authorizationProgress > 0, "the operator sees the authorization deadline and field transfer progress")) yield break;
         yield return UntilRoom(() => step == Step.Isolation && labRequested);
         if (!RoomCheck(step == Step.Isolation && labRequested && isolationEchoThreshold == 52 && labEcho[0] == -92
             && labActive == -95 && labLeak == -96, "operator receives thresholds without sample readings or solution channels")) yield break;

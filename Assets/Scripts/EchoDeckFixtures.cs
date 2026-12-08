@@ -74,6 +74,23 @@ public sealed partial class EchoPrototype
         door.VisualLeft = KitPart("SlidingDoorLeaf_L", door.Left, center, yaw);
         door.VisualRight = KitPart("SlidingDoorLeaf_R", door.Right, center, yaw);
         door.StatusLights = lights;
+        if (id == BridgeGate || id == "C-Main" || id == "C-Side")
+            AddDoorMarkings(frame, id);
+    }
+
+    private void AddDoorMarkings(Transform frame, string id)
+    {
+        Color tint = id == BridgeGate ? DefenseDoorAccent : id == "C-Side" ? SideDoorAccent : cyan;
+        Material paint = MaterialFor(id + " fixture marking", tint);
+        float[] levels = id == BridgeGate ? new[] { 1.08f, 1.30f, 1.52f }
+            : id == "C-Side" ? new[] { .88f } : new[] { 1.30f };
+        foreach (float face in new[] { -.20f, .20f })
+        foreach (float jamb in new[] { -1.11f, 1.11f })
+        foreach (float height in levels)
+        {
+            Vector3 size = id == "C-Side" ? new Vector3(.11f, .50f, .025f) : new Vector3(.20f, .10f, .025f);
+            Part("门型识别标记", frame, PrimitiveType.Cube, new Vector3(jamb, height, face), size, paint);
+        }
     }
 
     private void UpdateDoorStatusLights(Door door, bool broken)

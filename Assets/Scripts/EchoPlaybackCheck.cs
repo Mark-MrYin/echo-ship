@@ -234,8 +234,17 @@ public sealed partial class EchoPrototype
         SetModuleRailOffset(.45f);
         toneTime = 0;
         SelectMonitor(PulseMonitor);
+        energy = 3;
+        HandleConsole(2);
+        UpdateWorld(.4f);
         yield return new WaitForEndOfFrame();
         CapturePuzzleFrame(Path.Combine(folder, "中控滑轨-货舱监控.png"));
+        HandleConsole(2);
+        ToggleBridgeGate();
+        UpdateWorld(.4f);
+        SelectMonitor(4);
+        yield return new WaitForEndOfFrame();
+        CapturePuzzleFrame(Path.Combine(folder, "舰桥监控-防御闸.png"));
         SelectMonitor(0);
         yield return new WaitForEndOfFrame();
         CapturePuzzleFrame(Path.Combine(folder, "中控滑轨-舰桥.png"));
@@ -252,13 +261,20 @@ public sealed partial class EchoPrototype
         yield return new WaitForEndOfFrame();
         CapturePuzzleFrame(Path.Combine(folder, "动力配电.png"));
 
+        step = Step.Authorization;
+        field.Position = markers[4].Position;
+        SendConfiguration();
+        authorizationProgress = 1.3f;
+        SelectMonitor(8);
+        yield return new WaitForEndOfFrame();
+        CapturePuzzleFrame(Path.Combine(folder, "实验区监控-舰长授权.png"));
+        SelectMonitor(0);
         step = Step.Isolation;
         labRequested = true;
         ChooseLabChannel(0, labActive);
         yield return new WaitForEndOfFrame();
         CapturePuzzleFrame(Path.Combine(folder, "样品隔离.png"));
-        incursion = Incursion.Alert;
-        breachTimer = 12;
+        incursion = Incursion.AtHatch;
         yield return new WaitForEndOfFrame();
         CapturePuzzleFrame(Path.Combine(folder, "样品隔离-舰桥预警.png"));
         incursion = Incursion.Quiet;
@@ -393,9 +409,13 @@ public sealed partial class EchoPrototype
             Restart();
             VerifyHunter(previewPath);
             Restart();
+            VerifyHunterPursuitContinuity();
+            Restart();
             VerifyHunterCornerNavigation();
             VerifyCargoRackApproach();
             VerifyCargoBroadcastApproach();
+            VerifyModuleNoise();
+            VerifyCargoSideRelease();
             VerifyCargoNortheastPatrol();
             VerifyBridgeHatchTransitions();
             Restart();
@@ -424,16 +444,8 @@ public sealed partial class EchoPrototype
             field.Position = markers[1].Position;
             control.Position = bridge;
             for (int i = 0; i < 1200; i++) Simulate(.05f);
-            Require(CurrentZone(cargoHunter.Position) == "G 实验区" && health == FieldMaxHealth && controlHp == 3,
-                "the crew can spend a full minute at their first terminals while the hunter patrols the lab");
-            step = Step.Cargo;
-            patrol = 0;
-            doors["C-Main"].Open = true;
-            UpdateWorld(.4f);
-            for (int i = 0; i < 1200 && cargoHunter.Position.x >= 29; i++) Simulate(.05f);
-            Require(cargoHunter.Position.x < 29, $"the hunter walks from the far lab into the front cargo bay after wiring " +
-                $"({cargoHunter.Position}, facing {cargoHunter.Facing}, route to {cargoHunter.PathGoal}, " +
-                $"next {(cargoHunter.Path.Count == 0 ? cargoHunter.PathGoal : cargoHunter.Path.Peek())})");
+            Require(cargoHunter.Position.x >= CargoDividerX && health == FieldMaxHealth && controlHp == 3,
+                "closed isolation doors protect the initial workstations while the hunter wanders");
             Restart();
             Require(feeds.Skip(1).All(feed => solid.Any(wall => wall.Contains(feed.Mount))
                 && CanStand(feed.Speaker, HunterRadius, true)),
@@ -538,7 +550,7 @@ public sealed partial class EchoPrototype
             {
                 SelectMonitor(feed);
                 var view = feeds[feed];
-                Rect bounds = MonitoredRoom;
+                Rect bounds = MonitorCoverage;
                 Vector3 nearCorner = camera3D.WorldToViewportPoint(World(bounds.min));
                 Vector3 farCorner = camera3D.WorldToViewportPoint(World(bounds.max));
                 Vector3 outside = camera3D.WorldToViewportPoint(World(bounds.center + Vector2.right * (bounds.width * .5f + .1f)));
@@ -547,7 +559,13 @@ public sealed partial class EchoPrototype
                     && Vector3.Dot(camera3D.transform.forward, Vector3.down) > .999f
                     && Mathf.Abs(nearCorner.x) <= pixelX && Mathf.Abs(nearCorner.y - 1) <= pixelY
                     && Mathf.Abs(farCorner.x - 1) <= pixelX && Mathf.Abs(farCorner.y) <= pixelY && outside.x > 1,
-                    $"{view.Name} overhead monitor is cropped to its own room or cargo section");
+                    $"{view.Name} overhead monitor is cropped to its room and door approaches");
+                if (feed == 1 || feed == PulseMonitor)
+                    Require(bounds.Contains(doors["C-Main"].Opening.min) && bounds.Contains(doors["C-Side"].Opening.max),
+                        "the cargo camera includes both door openings beside the room divider");
+                if (feed == 3 || feed == 4)
+                    Require(bounds.Contains(doors[BridgeGate].Opening.min) && bounds.Contains(doors[BridgeGate].Opening.max),
+                        "the bridge and rest-area cameras include both faces of the defense hatch");
                 if (TryGetBroadcastHotspot(1366, 768, out Rect hotspot))
                 {
                     visibleBroadcastHotspots++;
@@ -627,9 +645,16 @@ public sealed partial class EchoPrototype
             SwitchRole();
             HandleConsole(2);
             Require(!CanStand(doors["C-Main"].Center, PlayerRadius), "cargo door collision follows the locked state");
-            for (int i = 0; i < 200; i++) Simulate(.05f);
-            Require(!doors["C-Main"].Open, "cargo door stays closed past the old auto-open time");
+            UpdateWorld(.4f);
+            clock = cargoSealUntil - .05f;
+            Simulate(.05f);
+            Require(!doors["C-Main"].Open && DoorStatus("C-Main").StartsWith("封锁"), "cargo door remains sealed before its deadline");
+            clock = cargoSealUntil;
+            Simulate(.05f);
+            Require(doors["C-Main"].Open && cargoSealReadyAt > clock, "the temporary cargo seal releases automatically");
             HandleConsole(2);
+            Require(doors["C-Main"].Open, "the cargo seal cannot be immediately recycled");
+            UpdateWorld(.4f);
             Vector2 pulseTarget = new Vector2(34.6f, 17);
             Require(HunterRouteClear(new Vector2(28, 17), pulseTarget),
                 "the hunter can follow the field crew through the main door into the rear cargo bay");
@@ -653,6 +678,9 @@ public sealed partial class EchoPrototype
                 && cameraPulseHead.GetComponent<MeshRenderer>().sharedMaterial.mainTexture != null
                 && Mathf.Abs(cameraPulseMuzzle.localPosition.z - artwork["PulseTurretHead"].bounds.max.z) < .01f,
                 "the mounted FBX parts keep their textured material and the muzzle sits at the front of the barrel");
+            Require(Mathf.Abs(turretMount.position.x - broadcastPods[PulseMonitor].position.x) > 2f
+                && solid.Any(wall => wall.Contains(feeds[PulseMonitor].Mount)),
+                "the rear cargo pulse camera and broadcast speaker occupy separate bulkhead panels");
             int pulseEnergy = energy;
             FireCameraPulse(new Vector2(28, 17));
             Require(cameraPulseNumber == 0 && energy == pulseEnergy, "out-of-range shots consume no energy");
@@ -754,8 +782,8 @@ public sealed partial class EchoPrototype
                 "the carried module mounts on the D terminal before the routing puzzle starts");
             Vector2 beforeAlarm = cargoHunter.Position;
             Interact();
-            Require(powerRequested && BridgeAlarm && cargoHunter.Position == beforeAlarm,
-                "the power terminal warns both roles without spawning or teleporting a hunter");
+            Require(powerRequested && !BridgeAlarm && cargoHunter.Position == beforeAlarm,
+                "the power terminal opens the puzzle without triggering a scripted hunt");
             SwitchRole();
             AdjustPuzzle(Array.FindIndex(busAmps, amps => amps != targetAmps));
             SendConfiguration();
@@ -809,10 +837,10 @@ public sealed partial class EchoPrototype
             Require(step == Step.Authorization && puzzlePassed && puzzleResultStep == Step.Power && clock < puzzleResultUntil,
                 "valid power routing restores power and shows pass feedback");
             WalkTo(markers[4].Position);
-            Interact();
+            CompleteAuthorizationForCheck();
             WalkTo(markers[5].Position);
             Interact();
-            Require(labRequested && BridgeAlarm, "lab sample request triggers another incursion");
+            Require(labRequested && !BridgeAlarm, "the sample request does not trigger a scripted hunt");
             Require(CanRecoverSample(labActive) && CanIsolateSample(labLeak)
                 && Enumerable.Range(0, ChannelCount).Count(CanRecoverSample) == 1
                 && Enumerable.Range(0, ChannelCount).Count(CanIsolateSample) == 1,
@@ -826,17 +854,7 @@ public sealed partial class EchoPrototype
             ConfirmForCheck();
             VerifyPuzzleFault(beforeLabFault);
             Require(step == Step.Isolation && !labSent && labIssueMask == 3, "lab terminal identifies both wrong operations");
-            for (int i = 0; i < 1700 && (incursion != Incursion.Hunt || !Near(cargoHunter.Position, control.Position, 2.45f)); i++)
-                AdvanceIntrusion(.05f);
-            Require(incursion == Incursion.Hunt && Near(cargoHunter.Position, control.Position, 2.45f),
-                $"the patrolling hunter walks through the rest area into the bridge ({incursion} at {cargoHunter.Position}, facing {cargoHunter.Facing})");
             SwitchRole();
-            Interact();
-            Repel();
-            control.Gear.Started = Time.unscaledTime - DrawTime - .02f;
-            UpdateEquipment(control);
-            Require(incursion == Incursion.Receding && controlStunCharges == 1, "operator can leave the station and repel an intruder");
-            Interact();
             ChooseLabChannel(0, labActive);
             ChooseLabChannel(1, labLeak);
             SendConfiguration();
@@ -892,10 +910,11 @@ public sealed partial class EchoPrototype
             doors["C-Main"].Open = true;
             UpdateWorld(.4f);
             GenerateForCheck();
-            BeginIntrusion(.1f);
             ToggleBridgeGate();
+            ResetHunter(cargoHunter, new Vector2(8.75f, 15.4f), Vector2.down);
+            EmitFault(FaultSite.BridgeTerminal, control.Position);
             for (int i = 0; i < 1100 && incursion != Incursion.AtHatch; i++) AdvanceIntrusion(.05f);
-            Require(incursion == Incursion.AtHatch, "the closed hatch delays the intrusion");
+            Require(incursion == Incursion.AtHatch, "a bridge fault leads the hunter to the closed hatch");
             AdvanceIntrusion(2);
             Require(!doors[BridgeGate].Open && incursion == Incursion.AtHatch
                 && bridgeGateIntegrity == GateFullIntegrity - GateImpactDamage && controlHp == 3,
@@ -920,10 +939,7 @@ public sealed partial class EchoPrototype
                 "ignored attacks break the hatch and clear its collision");
             ToggleBridgeGate();
             Require(doors[BridgeGate].Open, "a destroyed hatch cannot be locked from the console");
-            SwitchRole();
-            AdvanceIntrusion(28);
-            Require(role == 0 && controlHp == 0 && failed,
-                "ignoring the bridge alarm can kill the inactive operator and fail the run");
+            Require(incursion == Incursion.Quiet, "breaking the hatch returns to normal threat detection");
 
             roomMode = RoomMode.Practice;
             Restart();
@@ -1000,8 +1016,7 @@ public sealed partial class EchoPrototype
             InteractFromView();
             Require(step == Step.Authorization, "solo verification restores power without a simultaneous key hold");
             WalkTo(markers[4].Position);
-            AimPreview(field, Equipment[4], 1.05f);
-            InteractFromView();
+            CompleteAuthorizationForCheck();
             WalkTo(markers[5].Position);
             AimPreview(field, Equipment[5], SampleIsolationAimHeight);
             InteractFromView();
@@ -1271,31 +1286,24 @@ public sealed partial class EchoPrototype
         field.Position = control.Position = new Vector2(-20, -20);
         doors["C-Main"].Open = true;
         UpdateWorld(.4f);
-        ResetHunter(cargoHunter, latePatrol[0], Vector2.right);
-        var visited = new HashSet<string>();
-        for (int i = 0; i < 3400; i++)
+        VerifyStaminaAndHidingLockers();
+        ResetHunter(cargoHunter, new Vector2(34.5f, 17), Vector2.right);
+        var goals = new HashSet<Vector2>();
+        UnityEngine.Random.State randomState = UnityEngine.Random.state;
+        UnityEngine.Random.InitState(711);
+        try
         {
-            MoveCreature(.05f);
-            visited.Add(CurrentZone(cargoHunter.Position));
-            if (visited.Contains("A 休息区") && visited.Contains("C 货舱") && visited.Contains("D 动力区")
-                && visited.Contains("E 后勤区") && visited.Contains("G 实验区")) break;
+            doors["C-Main"].Open = doors["C-Side"].Open = false;
+            for (int i = 0; i < 1700; i++)
+            {
+                MoveCreature(.05f);
+                RequireClearHunterPose();
+                if (cargoHunter.WanderUntil > 0) goals.Add(cargoHunter.WanderGoal);
+                if (cargoHunter.Position.x < 30) throw new InvalidOperationException("Wandering crossed closed cargo doors.");
+            }
         }
-        Require(visited.Contains("A 休息区") && visited.Contains("C 货舱") && visited.Contains("D 动力区")
-            && visited.Contains("E 后勤区") && visited.Contains("G 实验区"),
-            "late patrol physically visits five rooms: " + string.Join(", ", visited));
-
-        doors["C-Main"].Open = false;
-        activePatrol = null;
-        ResetHunter(cargoHunter, latePatrol[0], Vector2.right);
-        visited.Clear();
-        for (int i = 0; i < 3400; i++)
-        {
-            MoveCreature(.05f);
-            visited.Add(CurrentZone(cargoHunter.Position));
-        }
-        Require(!visited.Contains("A 休息区") && visited.Contains("D 动力区") && visited.Contains("E 后勤区")
-            && visited.Contains("G 实验区"), "late patrol skips blocked waypoints and respects closed hatches");
-
+        finally { UnityEngine.Random.state = randomState; }
+        Require(goals.Count >= 4, "the hunter chooses multiple reachable wander goals behind closed cargo doors");
         doors["C-Main"].Open = true;
         UpdateWorld(.4f);
         foreach (Vector2 facing in new[] { Vector2.up, Vector2.down })
@@ -1492,14 +1500,68 @@ public sealed partial class EchoPrototype
         field.Position = new Vector2(9, 18);
         control.Position = new Vector2(9.6f, 18);
         Require(HunterSees(cargoHunter, field) && HunterSees(cargoHunter, control)
-            && EngageHunter(cargoHunter, .05f, 3, 2, prioritizeOperator: true) && cargoHunter.Target == control,
-            "the bridge assault prioritizes the recovery operator when both crew members are visible");
+            && EngageHunter(cargoHunter, .05f, 3, 2) && cargoHunter.Target == field,
+            "the nearer crew member takes priority when both are visible");
 
         if (previewPath != null) CaptureHunterReview(previewPath);
     }
 
+    private void VerifyHunterPursuitContinuity()
+    {
+        Hunter hunter = cargoHunter;
+        var start = new Vector2(8, 18);
+        ResetHunter(hunter, start, Vector2.right);
+        field.Position = new Vector2(10.5f, 18);
+        control.Position = new Vector2(10.7f, 18);
+        EngageHunter(hunter, .02f, 0, 2);
+        Require(hunter.Target == field && HunterSees(hunter, control), "the closest visible player starts the chase");
+        for (int i = 0; i < 12; i++)
+        {
+            control.Position.x = i % 2 == 0 ? 10.4f : 10.6f;
+            EngageHunter(hunter, .02f, 0, 2);
+            if (hunter.Target != field) throw new InvalidOperationException("Hunter switched between nearly equidistant crew.");
+        }
+        field.Position.x = 11.5f;
+        control.Position.x = 10.4f;
+        EngageHunter(hunter, .02f, 0, 2);
+        Require(hunter.Target == control, "the hunter can still switch to a clearly closer visible player");
+
+        Vector2 lastContact = hunter.LastContact;
+        EmitFault(FaultSite.FieldTerminal, start - Vector2.right);
+        control.Position = start - Vector2.right * .5f;
+        field.Position = start - Vector2.right * 1.5f;
+        field.FootstepRange = 3.5f;
+        Require(!HunterSees(hunter, control) && !HunterSees(hunter, field) && HunterHears(hunter, field),
+            "the current target disappears and another player makes one footstep outside the view cone");
+        SimulateIntrusion(.05f);
+        Require(hunter.Target == control && hunter.LastContact == lastContact && hunter.Position.x > start.x,
+            "a new fault and an isolated footstep do not make the hunter abandon its last contact on losing sight");
+        field.FootstepRange = 0;
+
+        ResetHunter(hunter, start, Vector2.right);
+        field.Position = new Vector2(9.5f, 18);
+        control.Position = new Vector2(11, 18);
+        EngageHunter(hunter, .02f, 0, 2);
+        field.Position.x = 11.5f;
+        control.Position.x = 9.25f;
+        EngageHunter(hunter, .02f, 0, 2);
+        Require(hunter.Target == field && hunter.SwingTarget == field && hunter.LastContact == field.Position,
+            "the hunter stays committed to the same player through its swing and remembers the latest sighting");
+
+        ResetHunter(hunter, new Vector2(13, 7.4f), Vector2.right);
+        Vector2 openGoal = new Vector2(13.5f, 7.4f), blockedGoal = new Vector2(13.8f, 7.4f);
+        DriveHunter(hunter, openGoal, 3.65f, .01f);
+        Require(hunter.DirectPath && !HunterRouteClear(hunter.Position, blockedGoal),
+            "a small shift at the bridge bulkhead closes a previously clear straight route");
+        DriveHunter(hunter, blockedGoal, 3.65f, .01f);
+        Require(!hunter.DirectPath && hunter.PathGoal == blockedGoal,
+            "the hunter replans for a blocked moving goal before its normal route refresh");
+        RequireClearHunterPose();
+    }
+
     private void VerifyHunterCornerNavigation()
     {
+        VerifyHunterFacesTravel();
         Vector2 openCorner = Vector2.zero;
         for (int z = 3; z < DeckDepth - 3 && openCorner == Vector2.zero; z++)
             for (int x = 3; x < DeckWidth - 3 && openCorner == Vector2.zero; x++)
@@ -1542,6 +1604,36 @@ public sealed partial class EchoPrototype
         }
         Require(Near(cargoHunter.Position, restArea, .33f),
             $"hunter replans through a reopened hatch without clipping the frame ({cargoHunter.Position})");
+    }
+
+    private void VerifyHunterFacesTravel()
+    {
+        // Find a real corner where the old circular clearance rejected a physically clear turn.
+        for (int z = 10 * HunterGridScale; z < 25 * HunterGridScale; z++)
+        for (int x = 3 * HunterGridScale; x < 41 * HunterGridScale; x++)
+        {
+            Vector2 start = new Vector2(x, z) / HunterGridScale;
+            if (!CanStand(start, HunterRadius) || CanStand(start, HunterBodyOffset + HunterBodyRadius)) continue;
+            for (int bearing = 0; bearing < 360; bearing += 45)
+            {
+                Vector2 direction = RotateDirection(Vector2.right, bearing);
+                Vector2 facing = RotateDirection(direction, 135);
+                Vector2 goal = start + direction * 1.5f;
+                if (AlignBridgePassage(start, goal) != goal || !HunterFits(start, facing) || !HunterRouteClear(start, goal)
+                    || !HunterTurnClear(start, facing, Vector2.SignedAngle(facing, direction))) continue;
+                ResetHunter(cargoHunter, start, facing);
+                for (int i = 0; i < 35 && !Near(cargoHunter.Position, goal, .15f); i++)
+                {
+                    DriveHunter(cargoHunter, goal, 2.05f, .05f);
+                    RequireClearHunterPose();
+                    if (cargoHunter.BackingUp) throw new InvalidOperationException("Hunter backed up despite a clear turn.");
+                }
+                Require(Near(cargoHunter.Position, goal, .15f) && Vector2.Dot(cargoHunter.Facing, direction) > .95f,
+                    "the hunter turns to walk forward near a corner when the full turning sweep is clear");
+                return;
+            }
+        }
+        throw new InvalidOperationException("No corner fixture was found for the forward-turn check.");
     }
 
     private void RequireClearHunterPose()
@@ -1605,44 +1697,177 @@ public sealed partial class EchoPrototype
     {
         step = Step.Power;
         incursion = Incursion.Quiet;
-        field.Position = new Vector2(43.5f, 29.5f);
-        control.Position = bridge;
+        field.Position = control.Position = new Vector2(-20, -20);
         doors["C-Main"].Open = doors["C-Side"].Open = false;
-        var failures = new List<string>();
-        int cases = 0;
-        foreach (int waypoint in new[] { -1, 3, 17 })
-        foreach (float x in new[] { 28.75f, 28.90f, 29f, 29.08f, 29.15f })
-        foreach (float y in new[] { 12.35f, 12.5f, 12.65f, 12.8f })
-        for (int angle = 0; angle < 360; angle += 30)
+        Vector2 start = new Vector2(28.9f, 12.65f);
+        ResetHunter(cargoHunter, start, Vector2.down);
+        for (int i = 0; i < 460 && Near(cargoHunter.Position, start, 2f); i++)
         {
-            Vector2 start = new Vector2(x, y), facing = RotateDirection(Vector2.right, angle);
-            if (!HunterFits(start, facing)) continue;
-            cases++;
-            activePatrol = waypoint < 0 ? null : latePatrol;
-            patrol = Mathf.Max(0, waypoint);
-            patrolClosest = float.PositiveInfinity;
-            patrolStall = 0;
-            ResetHunter(cargoHunter, start, facing);
-            for (int i = 0; i < 160 && Near(cargoHunter.Position, start, 2f); i++)
-            {
-                SimulateIntrusion(.05f);
-                RequireClearHunterPose();
-            }
-            if (Near(cargoHunter.Position, start, 2f))
-                failures.Add($"{start.ToString("F3")} {angle}° route {waypoint} => {cargoHunter.Position.ToString("F3")} route {patrol}");
+            MoveCreature(.05f);
+            RequireClearHunterPose();
         }
-        Require(cases > 0 && failures.Count == 0,
-            $"the hunter leaves the northeast cargo monitor corner with both isolation doors shut. {failures.Count} stuck in {cases} poses. "
-            + string.Join("; ", failures.Take(12)));
-        foreach (string door in new[] { "C-Main", "C-Side" })
+        Require(!Near(cargoHunter.Position, start, 2f), "wandering leaves the northeast cargo corner with both doors shut");
+    }
+
+    private void VerifyStaminaAndHidingLockers()
+    {
+        ResetStamina(field);
+        for (int i = 0; i < 94; i++)
         {
-            doors[door].Open = true;
-            UpdateWorld(.4f);
-            SimulateIntrusion(.05f);
-            Require(activePatrol == latePatrol, $"opening {door} restores the connected patrol route");
-            doors[door].Open = false;
-            UpdateWorld(.4f);
+            // Reposition inside a clear section to test a continuous sprint without hitting a wall.
+            field.Position = new Vector2(8, 18);
+            field.Yaw = 90;
+            MoveNetworkActor(field, Vector2.up, true, .05f);
         }
+        Require(field.Exhausted && field.Stamina == 0, "continuous sprinting exhausts stamina");
+        for (int i = 0; i < 50; i++) RecoverStamina(field, .05f);
+        Require(!field.Exhausted && field.Stamina >= .30f, "after a rest, stamina recovers and sprinting unlocks");
+
+        role = 0;
+        ResetHidingLockers();
+        foreach (HidingLocker cabinet in hidingLockers)
+        {
+            field.Position = cabinet.Exit;
+            AimPreview(field, cabinet.Center, 1.45f);
+            Require(NearbyHidingLocker() >= 0, $"the cabinet can be reached from its front ({cabinet.Center})");
+            Require(TryUseHidingLocker() && cabinet.Open, "interact swings the cabinet door open");
+            UpdateHidingLockers(.4f);
+            Require(cabinet.Angle > 80
+                && cabinet.LeftHinge.localRotation.eulerAngles.y > 250
+                && cabinet.RightHinge.localRotation.eulerAngles.y < 105,
+                "the two cabinet leaves swing outward in opposite directions");
+            Require(TryUseHidingLocker() && field.HidingLocker >= 0 && !cabinet.Open,
+                "the second interaction hides the crew member and shuts the door");
+            UpdateHidingLockers(.4f);
+            FrameCamera();
+            Require(cabinet.Angle == 0 && cabinet.LeftHinge.localRotation == Quaternion.identity
+                && cabinet.RightHinge.localRotation == Quaternion.identity
+                && Vector3.Dot(camera3D.transform.forward, World(cabinet.Front)) > .99f
+                && !field.ShoulderLamp.isActiveAndEnabled && control.ShoulderLamp.isActiveAndEnabled,
+                "the hidden player faces outward with closed doors and the shoulder lamp off");
+            VerifyHorizontalLockerSlit(cabinet);
+            field.FootstepRange = 7.5f;
+            Require(!HunterSees(cargoHunter, field) && !HunterHears(cargoHunter, field),
+                "the hunter cannot acquire a hidden player through sight or footstep sound");
+            Require(TryUseHidingLocker() && field.HidingLocker < 0 && field.Position == cabinet.Exit,
+                "interact inside the cabinet returns the crew member to the aisle");
+            FrameCamera();
+            Require(field.ShoulderLamp.isActiveAndEnabled, "the shoulder lamp comes back on outside the locker");
+        }
+        ResetHidingLockers();
+        field.Position = control.Position = new Vector2(-20, -20);
+    }
+
+    private void VerifyHorizontalLockerSlit(HidingLocker cabinet)
+    {
+        var linings = new[] { cabinet.LeftHinge.GetChild(1), cabinet.RightHinge.GetChild(1) };
+        var colliders = linings.Select(lining =>
+        {
+            var shape = lining.gameObject.AddComponent<MeshCollider>();
+            shape.sharedMesh = lining.GetComponent<MeshFilter>().sharedMesh;
+            return shape;
+        }).ToArray();
+        Physics.SyncTransforms();
+        Transform view = camera3D.transform;
+        Vector3 center = view.position + view.right * .03f;
+        bool Hits(Vector3 point) => colliders.Any(shape => shape.Raycast(new Ray(point, view.forward), out _, .75f));
+        bool slit = !Hits(center) && !Hits(center - view.right * .06f)
+            && Hits(center + Vector3.up * .075f) && Hits(center - Vector3.up * .075f);
+        foreach (MeshCollider shape in colliders) Destroy(shape);
+        Require(slit, "the locker opening is clear at eye level and occluded immediately above and below");
+    }
+
+    private void CompleteAuthorizationForCheck()
+    {
+        AimPreview(field, Equipment[4], 1.05f);
+        InteractFromView();
+        TickCaptainAuthorization(AuthorizationHoldTime, true);
+        Require(step == Step.Authorization && authorizationProgress == 0, "the field station cannot authorize on its own");
+        SwitchRole();
+        byte previousFault = faultNumber;
+        SendConfiguration();
+        float deadline = authorizationUntil;
+        SendConfiguration();
+        Require(AuthorizationArmed && authorizationUntil == deadline && faultNumber == unchecked((byte)(previousFault + 1)),
+            "the operator arms one timed link and emits one spatial handshake sound");
+        SwitchRole();
+        TickCaptainAuthorization(1f, true);
+        TickCaptainAuthorization(.05f, false);
+        Require(step == Step.Authorization && authorizationProgress == 0, "interrupted authorization must be held again");
+        TickCaptainAuthorization(AuthorizationHoldTime, true);
+        Require(step == Step.Isolation && !AuthorizationArmed && puzzleResultStep == Step.Authorization,
+            "a continuous field transfer after operator authorization unlocks the isolation terminal");
+    }
+
+    private void VerifyCargoSideRelease()
+    {
+        Restart();
+        step = Step.Cargo;
+        var side = doors["C-Side"];
+        field.Position = new Vector2(28.8f, 23);
+        Interact();
+        Require(!side.Open, "the emergency release cannot be reached from the front bay");
+        field.Position = new Vector2(31.2f, 23);
+        AimPreview(field, side.Center, 1.30f);
+        InteractFromView();
+        UpdateWorld(.4f);
+        Require(side.Open && DoorStatus("C-Side") == "常开" && !doors["C-Main"].Open && CanStand(side.Center, HunterRadius),
+            "the rear release opens a separate permanent passage usable by the hunter");
+        Restart();
+    }
+
+    private void VerifyModuleNoise()
+    {
+        Restart();
+        step = Step.Cargo;
+        ResetHunter(cargoHunter, new Vector2(27f, 17f), Vector2.right);
+        SignalModuleNoise(false);
+        Require(moduleNoiseUntil == 0, "closed cargo doors block the extraction noise");
+        modulePickupProgress = ModuleResonanceTravel;
+        SignalModuleNoise(true);
+        Require(moduleNoiseUntil == 0, "the longer extraction cue still cannot cross a sealed route");
+
+        doors["C-Main"].Open = true;
+        UpdateWorld(.4f);
+        clock = 1;
+        TryHearModuleNoise();
+        Require(moduleNoiseUntil > clock && moduleNoisePendingUntil == 0,
+            "recent extraction noise gets through after the seal opens even if pulling has stopped");
+        moduleNoiseUntil = moduleNoisePendingUntil = nextModuleNoiseCheck = 0;
+        field.Position = control.Position = new Vector2(-20, -20);
+        ResetHunter(cargoHunter, HunterSpawn, Vector2.left);
+        clock = 1;
+        SignalModuleNoise(false);
+        Require(moduleNoiseUntil > clock + 12f, "sustained extraction attracts the hunter from its lab spawn");
+        for (int i = 0; i < 460 && !Near(cargoHunter.Position, markers[2].Position, 1.5f); i++)
+            AdvanceIntrusion(.05f);
+        Require(Near(cargoHunter.Position, markers[2].Position, 1.5f) && cargoHunter.Target == null,
+            "the hunter follows the connected deck route from the lab to the extraction cabinet");
+
+        modulePickupProgress = moduleNoiseUntil = moduleNoisePendingUntil = nextModuleNoiseCheck = 0;
+        field.Position = markers[2].Position;
+        AimPreview(field, Equipment[2], .82f);
+        ResetHunter(cargoHunter, new Vector2(34.5f, 17), Vector2.up);
+        TickModulePickup(.05f, false);
+        Require(moduleNoiseUntil == 0 && modulePickupProgress == 0, "an idle extraction cabinet does not attract the hunter");
+        clock += .5f;
+        TickModulePickup(.05f, true);
+        Require(modulePickupProgress > 0 && moduleNoiseUntil > clock, "the sliding rail is audible to the nearby hunter");
+        field.Position = control.Position = new Vector2(-20, -20);
+        float before = Vector2.Distance(cargoHunter.Position, markers[2].Position);
+        AdvanceIntrusion(1.2f);
+        Require(Vector2.Distance(cargoHunter.Position, markers[2].Position) < before - .5f && cargoHunter.Target == null,
+            "the hunter approaches the source without needing to see a player");
+
+        field.Position = markers[2].Position;
+        AimPreview(field, Equipment[2], .82f);
+        modulePickupProgress = ModuleSlideTime - .025f;
+        moduleRailOffset = moduleRailDrift = moduleNoiseUntil = 0;
+        nextModuleNoiseCheck = clock + 1;
+        TickModulePickup(.05f, true);
+        Require(step == Step.Power && moduleNoiseUntil > clock && moduleReleaseSpeaker.clip.samples > 0,
+            "the final release produces a fresh audible cue even before the next slide-noise check");
+        Restart();
     }
 
     private void VerifyBridgeHatchTransitions()
@@ -1676,8 +1901,8 @@ public sealed partial class EchoPrototype
             RequireClearHunterPose();
             control.Position = i == 2 ? new Vector2(6.75f, 7.30f) : bridge;
             controlHp = 3;
-            incursion = i == 0 ? Incursion.Quiet : Incursion.AtHatch;
-            corridorIndex = bridgeRoute.Length - 1;
+            incursion = Incursion.Quiet;
+            EmitFault(FaultSite.BridgeTerminal, control.Position);
             for (int frame = 0; frame < 240 && controlHp == 3; frame++)
             {
                 AdvanceIntrusion(.05f);
@@ -1900,9 +2125,9 @@ public sealed partial class EchoPrototype
         step = Step.Cargo;
         ResetHunter(cargoHunter, new Vector2(9, 10.2f), Vector2.down);
         EmitFault(FaultSite.BridgeTerminal, control.Position);
-        for (int i = 0; i < 60 && incursion != Incursion.Hunt; i++) AdvanceIntrusion(.05f);
-        Require(incursion == Incursion.Hunt && Near(cargoHunter.Position, control.Position, 2.45f) && controlHp == 3,
-            "a bridge fault draws the hunter through the open hatch and starts the bridge hunt");
+        for (int i = 0; i < 60 && !roomBounds[1].Contains(cargoHunter.Position); i++) AdvanceIntrusion(.05f);
+        Require(incursion == Incursion.Quiet && roomBounds[1].Contains(cargoHunter.Position),
+            "a bridge fault draws the hunter through the hatch without a scripted hunt");
     }
 
     private void AdvanceIntrusion(float seconds)

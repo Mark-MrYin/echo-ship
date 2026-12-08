@@ -62,28 +62,6 @@ def gate(opening):
     return sample
 
 
-def hunter_step(clawed, variant):
-    random = Random(1963 + variant + 300 * clawed)
-    body = random.uniform(62, 86) if clawed else random.uniform(46, 65)
-    panel = random.uniform(164, 216)
-    claw_frequency = random.uniform(1150, 1700)
-    low = 0
-
-    def sample(t):
-        nonlocal low
-        noise = random.uniform(-1, 1)
-        low += .14 * (noise - low)
-        thump = sin(TAU * (body * t - 70 * t * t)) * attack_decay(t, .003, .043)
-        deck = (.32 * sin(TAU * panel * t) + .58 * low) * attack_decay(t, .002, .037)
-        edge = t - (.011 if clawed else .018)
-        scrape = .45 * (noise - low) * attack_decay(edge, .002, .016)
-        if clawed:
-            scrape += .36 * sin(TAU * claw_frequency * edge) * attack_decay(edge, .001, .010)
-        return thump * (.64 if clawed else 1) + deck + scrape
-
-    return sample
-
-
 def module_rail(duration):
     random = Random(1178)
     size = round(duration * RATE)
@@ -97,6 +75,20 @@ def module_rail(duration):
         rollers = .19 * sin(127 * phase) + .07 * sin(313 * phase + .33 * sin(7 * phase))
         rattle = sin(28 * phase) ** 8
         return (scrape + rollers) * (.71 + .16 * sin(3 * phase) + .13 * rattle)
+
+    return sample
+
+
+def module_release():
+    random = Random(935)
+
+    def sample(t):
+        noise = random.uniform(-1, 1)
+        latch = (.54 * noise + .38 * sin(TAU * 630 * t)) * attack_decay(t, .003, .026)
+        age = t - .046
+        knock = (.41 * noise + .67 * sin(TAU * 149 * age)) * attack_decay(age, .003, .056)
+        ring = .24 * sin(TAU * 1013 * age) * attack_decay(age, .002, .077)
+        return latch + knock + ring
 
     return sample
 
@@ -128,9 +120,7 @@ if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     write_clip("GateOpen", .39, gate(True), .80)
     write_clip("GateClose", .41, gate(False), .91)
-    for variant in range(1, 5):
-        write_clip(f"HunterStep{variant}", .19, hunter_step(False, variant), .83)
-        write_clip(f"ClawStep{variant}", .16, hunter_step(True, variant), .70)
     write_clip("ModuleRail", 1.25, module_rail(1.25), .72, loop=True)
+    write_clip("ModuleRelease", .30, module_release(), .89)
     write_clip("GeneratorMiss", .42, equipment_fault(True), .82)
     write_clip("PuzzleFault", .41, equipment_fault(False), .73)

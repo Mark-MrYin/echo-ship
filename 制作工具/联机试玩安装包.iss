@@ -5,7 +5,7 @@
 [Setup]
 AppId={{8B1E8F7B-18FE-4823-AB53-DB0279F69E1E}
 AppName={#GameName}
-AppVersion=0.1.20261124
+AppVersion=0.1.20261206
 AppPublisher=回声号项目组
 DefaultDirName={localappdata}\Programs\EchoDomainPlaytest
 DefaultGroupName=失控航域

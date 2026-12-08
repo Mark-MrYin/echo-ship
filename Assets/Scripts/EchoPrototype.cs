@@ -65,6 +65,10 @@ public sealed partial class EchoPrototype : MonoBehaviour
         public Light ShoulderLamp;
         public float MotionPhase, MotionBlend, RunBlend, BodyYaw, Yaw, Pitch;
         public float HearingStepDistance, FootstepRange, SprintBlend;
+        public float Stamina = 1, StaminaRecoveryDelay;
+        public bool Exhausted;
+        public int HidingLocker = -1;
+        public Vector2 LockerLook;
         public byte FootstepNumber, PlayedFootstep, FootstepRunWeight;
         public readonly FootstepOrder WalkFootsteps = new FootstepOrder(), RunFootsteps = new FootstepOrder();
         public readonly GearPresentation Gear = new GearPresentation();
@@ -103,24 +107,8 @@ public sealed partial class EchoPrototype : MonoBehaviour
     private float toneTime, generatorStart, countdown;
     private bool panel, wiring, paused, mapOpen, failed;
     private string tone = "";
-    private int patrol;
-    private Vector2[] activePatrol;
-    private float patrolClosest, patrolStall;
     private static readonly Vector2 HunterSpawn = new Vector2(64.5f, 18.5f);
-    private readonly Vector2[] openingPatrol = { new Vector2(61.5f, 20.5f), new Vector2(60, 16), HunterSpawn };
-    private readonly Vector2[] patrolPoints = { new Vector2(27, 13), new Vector2(27, 23), staging, new Vector2(16, 18.1f) };
     private const float CargoDividerX = 30f;
-    private static readonly Vector2[] latePatrol = {
-        new Vector2(34.5f, 17), new Vector2(39, 14), new Vector2(39, 9), new Vector2(43, 5),
-        new Vector2(51.5f, 6), new Vector2(60, 6), new Vector2(60, 11), new Vector2(60, 14.5f), new Vector2(60, 18.5f),
-        new Vector2(60, 14.5f), new Vector2(60, 11), new Vector2(60, 6), new Vector2(51.5f, 6),
-        new Vector2(43, 5), new Vector2(39, 9), new Vector2(39, 14), new Vector2(39, 22.5f), new Vector2(39, 26.5f),
-        new Vector2(42.5f, 30), new Vector2(39, 26.5f), new Vector2(39, 22.5f), new Vector2(34.5f, 17),
-        new Vector2(32, 17), new Vector2(28.75f, 17), staging, new Vector2(16, 18.1f), new Vector2(9, 18.1f),
-        new Vector2(16, 18.1f), staging, new Vector2(28.75f, 17), new Vector2(32, 17)
-    };
-    private static readonly Vector2[] rearCargoPatrol = Array.FindAll(latePatrol, point => point.x > CargoDividerX);
-
     private Actor Selected => role == 0 ? field : control;
     private bool AtBridge => Near(control.Position, bridge, 2.1f);
     private bool Playing => !paused && !failed && step != Step.Escaped;
@@ -286,13 +274,13 @@ public sealed partial class EchoPrototype : MonoBehaviour
     private void BuildStage()
     {
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = new Color(.25f, .29f, .34f);
-        RenderSettings.ambientEquatorColor = new Color(.17f, .20f, .24f);
-        RenderSettings.ambientGroundColor = new Color(.09f, .11f, .14f);
+        RenderSettings.ambientSkyColor = new Color(.21f, .245f, .285f);
+        RenderSettings.ambientEquatorColor = new Color(.145f, .17f, .20f);
+        RenderSettings.ambientGroundColor = new Color(.075f, .09f, .115f);
         deckLight = new GameObject("甲板主光").AddComponent<Light>();
         deckLight.type = LightType.Directional;
         deckLight.color = new Color(.82f, .91f, 1);
-        deckLight.intensity = .46f;
+        deckLight.intensity = .39f;
         deckLight.transform.rotation = Quaternion.Euler(62, -42, 0);
         monitorFill = new GameObject("监控低照度补光").AddComponent<Light>();
         monitorFill.transform.SetParent(transform, false);

@@ -10,6 +10,10 @@ public sealed partial class EchoPrototype
     private const float HunterBodyRadius = .48f;
     private const float HunterSight = 9f;
     private const float HunterViewCosine = .50f;
+    private const float HunterMemoryTime = 4f;
+    private const float HunterHearingGrace = .35f;
+    private const float HunterSwitchDistance = .85f;
+    private const float HunterReverseSpeed = 1.7f;
     private const float HunterContactRadius = HunterRadius + PlayerRadius;
     private const float AttackReach = 1.50f;
     private const float AttackStartReach = 1.74f;
@@ -37,8 +41,9 @@ public sealed partial class EchoPrototype
         public AudioSource Speaker, Footsteps;
         public int LastFootstep = -1;
         public Vector2 Position, Facing, LastContact;
-        public Vector2 PathGoal, Backstep, PatrolAnchor, PatrolOffset;
-        public int PatrolVisit;
+        public Vector2 PathGoal, Backstep;
+        public Vector2 WanderGoal, WanderProgressAt;
+        public float WanderUntil, WanderRest, WanderStall;
         public Actor Target, SwingTarget;
         public float Memory, Repath, Cooldown, AttackAge, Stun, Speed, Gait, Motion;
         public bool WasPursuing;
@@ -73,13 +78,19 @@ public sealed partial class EchoPrototype
         hunter.Position = position;
         hunter.Facing = facing;
         hunter.Target = hunter.SwingTarget = null;
-        hunter.Path.Clear();
-        hunter.PatrolAnchor = hunter.PatrolOffset = Vector2.zero;
-        hunter.PatrolVisit = 0;
-        hunter.Memory = hunter.Repath = hunter.Cooldown = hunter.Stun = hunter.Speed = hunter.Gait = hunter.Motion = hunter.BlockedTime = 0;
-        hunter.DirectPath = hunter.BackingUp = hunter.Recovering = hunter.HasGridEntry = false;
+        hunter.WanderUntil = hunter.WanderRest = hunter.WanderStall = 0;
+        hunter.WanderGoal = position;
+        hunter.Memory = hunter.Cooldown = hunter.Stun = hunter.Speed = hunter.Gait = hunter.Motion = 0;
+        ResetHunterRoute(hunter);
         hunter.AttackAge = AttackDuration;
         hunter.Root.rotation = Quaternion.LookRotation(World(facing));
+    }
+
+    private static void ResetHunterRoute(Hunter hunter)
+    {
+        hunter.Path.Clear();
+        hunter.Repath = hunter.BlockedTime = 0;
+        hunter.DirectPath = hunter.BackingUp = hunter.Recovering = hunter.HasGridEntry = false;
     }
 
     private static void RecordMovementNoise(Actor actor, float distance, bool running)
@@ -97,6 +108,7 @@ public sealed partial class EchoPrototype
 
     private bool HunterSees(Hunter hunter, Actor actor, bool includeContact = false)
     {
+        if (actor.HidingLocker >= 0) return false;
         Vector2 offset = actor.Position - hunter.Position;
         if (offset.sqrMagnitude > HunterSight * HunterSight) return false;
         Vector2 direction = offset.normalized;
@@ -110,21 +122,25 @@ public sealed partial class EchoPrototype
 
     private bool HunterHears(Hunter hunter, Actor actor)
     {
-        float range = actor.FootstepRange;
-        if (range <= 0 || !Near(hunter.Position, actor.Position, range)) return false;
+        if (actor.HidingLocker >= 0) return false;
+        return HunterHearsPoint(hunter, actor.Position, actor.FootstepRange, 450);
+    }
+
+    private bool HunterHearsPoint(Hunter hunter, Vector2 source, float range, int budget)
+    {
+        if (range <= 0 || !Near(hunter.Position, source, range)) return false;
         Vector2 previous = hunter.Position;
-        if (ClearRay(previous, actor.Position)) return true;
-        foreach (Vector2 point in FindPath(previous, actor.Position, budget: 450).Points)
+        if (ClearRay(previous, source)) return true;
+        foreach (Vector2 point in FindPath(previous, source, budget: budget).Points)
         {
             range -= Vector2.Distance(previous, point);
             if (range <= 0) return false;
             previous = point;
         }
-        return Near(previous, actor.Position, range) && ClearRay(previous, actor.Position, PlayerRadius);
+        return Near(previous, source, range) && ClearRay(previous, source, PlayerRadius);
     }
 
-    private bool EngageHunter(Hunter hunter, float dt, float speed, float cooldown, bool prioritizeOperator = false,
-        bool broadcastApproach = false)
+    private bool EngageHunter(Hunter hunter, float dt, float speed, float cooldown, bool broadcastApproach = false)
     {
         hunter.Speed = 0;
         if (hunter.Stun > 0)
@@ -134,47 +150,38 @@ public sealed partial class EchoPrototype
         }
 
         hunter.Cooldown = Mathf.Max(0, hunter.Cooldown - dt);
+        if (hunter.AttackAge < AttackDuration)
+        {
+            AdvanceHunterAttack(hunter, dt, speed, broadcastApproach);
+            return true;
+        }
         bool seesField = HunterSees(hunter, field, broadcastApproach), seesControl = HunterSees(hunter, control, broadcastApproach);
         bool listen = !broadcastApproach || hunter.Target != null;
         bool hearsField = listen && !seesField && HunterHears(hunter, field);
         bool hearsControl = listen && !seesControl && HunterHears(hunter, control);
         int fieldSignal = seesField ? 2 : hearsField ? 1 : 0;
         int controlSignal = seesControl ? 2 : hearsControl ? 1 : 0;
-        if (fieldSignal > 0 || controlSignal > 0)
+        Actor detected = PickHunterTarget(hunter, fieldSignal, controlSignal);
+        if (detected != null)
         {
-            bool closerField = !prioritizeOperator
-                && (field.Position - hunter.Position).sqrMagnitude < (control.Position - hunter.Position).sqrMagnitude;
-            Actor detected = fieldSignal == controlSignal ? (closerField ? field : control) : fieldSignal > controlSignal ? field : control;
-            if (hunter.Target != detected)
-            {
-                hunter.Repath = 0;
-                hunter.Recovering = false;
-            }
+            if (hunter.Target != detected) ResetHunterRoute(hunter);
             hunter.Target = detected;
             hunter.LastContact = detected.Position;
-            hunter.Memory = 4;
+            hunter.Memory = HunterMemoryTime;
         }
         else if ((hunter.Memory -= dt) <= 0)
         {
-            if (hunter.Target != null)
-            {
-                hunter.Repath = 0;
-                hunter.Recovering = false;
-            }
+            if (hunter.Target != null) ResetHunterRoute(hunter);
             hunter.Target = null;
             hunter.Memory = 0;
         }
 
-        if (hunter.AttackAge < AttackDuration)
-        {
-            AdvanceHunterAttack(hunter, dt, speed, broadcastApproach);
-            return true;
-        }
         if (hunter.Target == null) return false;
 
         bool seesTarget = hunter.Target == field ? seesField : seesControl;
         if (seesTarget && hunter.Cooldown <= 0 && Near(hunter.Position, hunter.Target.Position, AttackStartReach))
         {
+            ResetHunterRoute(hunter);
             hunter.SwingTarget = hunter.Target;
             hunter.AttackAge = 0;
             hunter.Cooldown = cooldown;
@@ -192,11 +199,35 @@ public sealed partial class EchoPrototype
         return true;
     }
 
+    private Actor PickHunterTarget(Hunter hunter, int fieldSignal, int controlSignal)
+    {
+        if (fieldSignal == 0 && controlSignal == 0) return null;
+        if (hunter.Target == null)
+        {
+            if (fieldSignal != controlSignal) return fieldSignal > controlSignal ? field : control;
+            return (field.Position - hunter.Position).sqrMagnitude < (control.Position - hunter.Position).sqrMagnitude
+                ? field : control;
+        }
+
+        Actor current = hunter.Target;
+        Actor other = current == field ? control : field;
+        int currentSignal = current == field ? fieldSignal : controlSignal;
+        int otherSignal = current == field ? controlSignal : fieldSignal;
+        // Footsteps arrive as single-frame signals. Keep the last contact through a brief gap.
+        if (currentSignal == 0 && otherSignal == 1 && current.HidingLocker < 0
+            && hunter.Memory > HunterMemoryTime - HunterHearingGrace) return null;
+        if (currentSignal != otherSignal) return currentSignal > otherSignal ? current : other;
+        return Vector2.Distance(hunter.Position, other.Position) + HunterSwitchDistance
+            < Vector2.Distance(hunter.Position, current.Position) ? other : current;
+    }
+
     private void AdvanceHunterAttack(Hunter hunter, float dt, float speed, bool includeContact)
     {
         Actor victim = hunter.SwingTarget;
         if (victim != null && HunterSees(hunter, victim, includeContact))
         {
+            hunter.LastContact = victim.Position;
+            hunter.Memory = HunterMemoryTime;
             Vector2 offset = victim.Position - hunter.Position;
             if (offset.sqrMagnitude > AttackStandOff * AttackStandOff)
                 DriveHunter(hunter, victim.Position - offset.normalized * AttackStandOff, Mathf.Min(speed, AttackMoveSpeed), dt);
@@ -255,8 +286,7 @@ public sealed partial class EchoPrototype
     private bool TryHunterHeading(Vector2 position, Vector2 facing, Vector2 offset, out Vector2 heading)
     {
         heading = offset.normalized;
-        if (Vector2.Dot(facing, heading) < 0 && !CanStand(position, HunterBodyOffset + HunterBodyRadius))
-            heading = -heading;
+        // Test the actual turn first. A circular clearance check is too conservative near corners.
         if (HunterTurnClear(position, facing, Vector2.SignedAngle(facing, heading))) return true;
         heading = -heading;
         return HunterTurnClear(position, facing, Vector2.SignedAngle(facing, heading));
@@ -326,17 +356,30 @@ public sealed partial class EchoPrototype
         destination = AlignBridgePassage(start, destination);
         hunter.Speed = 0;
         hunter.BackingUp = false;
+        if (Near(start, destination, .008f)) return;
+        int closedDoors = ClosedNavigationDoors();
+        if (hunter.PathDoorMask != closedDoors && hunter.Recovering) ResetHunterRoute(hunter);
         if ((destination == hatchApproach || destination == hatchInterior)
             && Mathf.Abs(start.x - hatchApproach.x) <= .35f
             && start.y >= hatchInterior.y - .45f && start.y <= hatchApproach.y + .85f)
         {
-            // A long body facing the wrong way can back through the throat and turn once it is clear.
             Vector2 previousFacing = hunter.Facing;
-            Vector2 heading = hunter.Facing.y < 0 ? Vector2.down : Vector2.up;
-            TurnHunter(hunter, heading, dt);
-            if (hunter.Facing == previousFacing && Mathf.Abs(previousFacing.y) < .9f)
-                TurnHunter(hunter, -heading, dt);
-            MoveHunterStep(hunter, Vector2.ClampMagnitude(destination - start, speed * dt));
+            Vector2 lane = destination.y < start.y ? Vector2.down : Vector2.up;
+            bool canAlign = TryHunterHeading(start, previousFacing, lane, out Vector2 heading);
+            if (canAlign)
+            {
+                TurnHunter(hunter, heading, dt);
+                if (Vector2.Dot(hunter.Facing, heading) < .97f) return;
+            }
+            else
+            {
+                // Allow the jammed body to shift into the doorway's axis.
+                heading = previousFacing.y < 0 ? Vector2.down : Vector2.up;
+                TurnHunter(hunter, heading, dt);
+                if (hunter.Facing == previousFacing) TurnHunter(hunter, -heading, dt);
+            }
+            float passageSpeed = Vector2.Dot(lane, hunter.Facing) < 0 ? Mathf.Min(speed, HunterReverseSpeed) : speed;
+            MoveHunterStep(hunter, Vector2.ClampMagnitude(destination - start, passageSpeed * dt));
             if (hunter.Position != start || hunter.Facing != previousFacing)
             {
                 hunter.Speed = Vector2.Distance(start, hunter.Position) / dt;
@@ -348,7 +391,7 @@ public sealed partial class EchoPrototype
         }
         if (hunter.Recovering)
         {
-            MoveHunterStep(hunter, Vector2.ClampMagnitude(hunter.Backstep - start, 1.7f * dt));
+            MoveHunterStep(hunter, Vector2.ClampMagnitude(hunter.Backstep - start, Mathf.Min(speed, HunterReverseSpeed) * dt));
             hunter.Speed = Vector2.Distance(start, hunter.Position) / dt;
             hunter.BackingUp = Vector2.Dot(hunter.Position - start, hunter.Facing) < 0;
             if (hunter.Speed < .05f || Near(hunter.Position, hunter.Backstep, .075f))
@@ -359,8 +402,8 @@ public sealed partial class EchoPrototype
             return;
         }
 
-        int closedDoors = ClosedNavigationDoors();
-        bool routeInvalidated = hunter.Repath == 0 || hunter.PathDoorMask != closedDoors;
+        bool routeInvalidated = hunter.Repath == 0 || hunter.PathDoorMask != closedDoors
+            || hunter.DirectPath && destination != hunter.PathGoal && !HunterRouteClear(start, destination);
         bool targetChanged = !Near(hunter.PathGoal, destination, .45f);
         hunter.Repath -= dt;
         if (routeInvalidated || hunter.Repath <= 0 && (targetChanged || !hunter.DirectPath && hunter.Path.Count == 0))
@@ -401,11 +444,13 @@ public sealed partial class EchoPrototype
         {
             // Keep stepping into the turn if the full body can still reach the new bearing afterward.
             Vector2 travel = offset.normalized;
-            Vector2 forward = Vector2.Dot(headingAlongPath, travel) < 0 ? -hunter.Facing : hunter.Facing;
+            bool reversing = Vector2.Dot(headingAlongPath, travel) < 0;
+            Vector2 forward = reversing ? -hunter.Facing : hunter.Facing;
             float alignment = Vector2.Dot(forward, travel);
             if (alignment > .40f && offset.sqrMagnitude > .0256f)
             {
-                Vector2 arc = forward * Mathf.Min(speed * dt * alignment, offset.magnitude * .45f);
+                float turnSpeed = reversing ? Mathf.Min(speed, HunterReverseSpeed) : speed;
+                Vector2 arc = forward * Mathf.Min(turnSpeed * dt * alignment, offset.magnitude * .45f);
                 Vector2 next = start + arc;
                 if (HunterFits(next, hunter.Facing)
                     && HunterTurnClear(next, hunter.Facing, Vector2.SignedAngle(hunter.Facing, headingAlongPath)))
@@ -420,7 +465,8 @@ public sealed partial class EchoPrototype
             if (hunter.Facing == facingBeforeTurn) RecoverBlockedHunter(hunter, destination, dt);
             return;
         }
-        Vector2 delta = Vector2.ClampMagnitude(offset, speed * dt);
+        float travelSpeed = Vector2.Dot(offset, hunter.Facing) < 0 ? Mathf.Min(speed, HunterReverseSpeed) : speed;
+        Vector2 delta = Vector2.ClampMagnitude(offset, travelSpeed * dt);
         if (!HunterFits(start + delta, hunter.Facing))
         {
             RecoverBlockedHunter(hunter, destination, dt);
@@ -476,35 +522,6 @@ public sealed partial class EchoPrototype
         return false;
     }
 
-    private bool CanLeadHunterPatrolTurn(Hunter hunter, Vector2 corner, Vector2 next)
-    {
-        Vector2 approach = corner - hunter.Position, exit = next - corner;
-        if (approach.sqrMagnitude > 1.1f * 1.1f || exit.sqrMagnitude < 1.44f) return false;
-        float angle = Vector2.Dot(approach.normalized, exit.normalized);
-        if (angle < -.40f || angle > .92f || Vector2.Dot(hunter.Facing, approach.normalized) < .60f) return false;
-        Vector2 lead = corner + exit.normalized * 1.2f;
-        return HunterRouteClear(hunter.Position, lead)
-            && TryHunterHeading(hunter.Position, hunter.Facing, lead - hunter.Position, out _);
-    }
-
-    private Vector2 HunterPatrolDestination(Hunter hunter, Vector2[] route, int index)
-    {
-        Vector2 anchor = route[index];
-        if (hunter.PatrolAnchor != anchor)
-        {
-            hunter.PatrolAnchor = anchor;
-            hunter.PatrolOffset = Vector2.zero;
-            // Sample around each open landmark so a second circuit uses a different line.
-            float bearing = ++hunter.PatrolVisit * 137.5f;
-            Vector2 offset = RotateDirection(Vector2.right, bearing) * .82f;
-            if (CanStand(anchor, 1.6f) && CanStand(anchor + offset, 1.35f) && HunterRouteClear(anchor, anchor + offset))
-                hunter.PatrolOffset = offset;
-        }
-
-        Vector2 destination = anchor + hunter.PatrolOffset;
-        return CanStand(destination, HunterRadius) ? destination : anchor;
-    }
-
     private void RecoverBlockedHunter(Hunter hunter, Vector2 target, float dt)
     {
         hunter.BlockedTime += dt;
@@ -543,6 +560,7 @@ public sealed partial class EchoPrototype
 
     private static void StunHunter(Hunter hunter, float seconds)
     {
+        ResetHunterRoute(hunter);
         hunter.Stun = seconds;
         hunter.Speed = 0;
         hunter.AttackAge = AttackDuration;
